@@ -27,7 +27,7 @@ Danach steht **Schnittpult** im Anwendungsmenü unter *Multimedia* bzw. bei der 
 
 - Installiert wird nur für den eigenen Benutzer, nach `~/.local/share/schnittpult/`. Es braucht dafür keine Administratorrechte.
 - **Entfernen:** `~/.local/share/schnittpult/programm/deinstallieren.sh` ausführen, genauso per Rechtsklick → Ausführen. Die Projektordner bleiben dabei unangetastet.
-- **Weitergeben:** `bash werkzeuge/build.sh` erzeugt `dist/Schnittpult-1.2.0-linux.tar.gz`. Die Datei entpacken und darin `installieren.sh` ausführen. Ein AppImage gibt es bisher nicht, siehe Abschnitt 7.
+- **Weitergeben:** `bash werkzeuge/build.sh` erzeugt `dist/Schnittpult-1.3.0-linux.tar.gz`. Die Datei entpacken und darin `installieren.sh` ausführen. Ein AppImage gibt es bisher nicht, siehe Abschnitt 7.
 
 ### Windows: installieren
 
@@ -66,7 +66,7 @@ Das installierte Schnittpult sucht beim Start und danach alle vier Stunden im Hi
 
 | Menü | Wichtigste Einträge |
 |---|---|
-| **Datei** | Neues Projekt, Projekt öffnen… (Strg+O), Zuletzt geöffnet, Neues Kapitel (Strg+Umschalt+K), Speichern (Strg+S), Projektordner im Dateimanager zeigen, Materialordner hinzufügen…, Beenden (Strg+Q) |
+| **Datei** | Neues Projekt, Projekt öffnen… (Strg+O), Zuletzt geöffnet, Neues Kapitel (Strg+Umschalt+K), Speichern (Strg+S), Projektordner im Dateimanager zeigen, Materialordner hinzufügen…, Gesicherte Fassungen, Live-Abgleich (an/aus), Anzeigename…, Beenden (Strg+Q) |
 | **Bearbeiten** | Rückgängig/Wiederholen, Ausschneiden/Kopieren/Einfügen, Neue Szene an der Cursorposition (Strg+Umschalt+N), Quellraster & Projekt (Strg+,) |
 | **Ansicht** | Skript (Strg+1), Übersicht (Strg+2), Material scannen (Strg+3), Quellraster & Projekt (Strg+4), Bearbeiten ↔ Lesen (Strg+E), Zoom (Strg+Plus/Minus/0), Vollbild (F11) |
 | **Export** | Export ins Schnittprogramm… (Strg+Umschalt+E), Rechteliste (CSV), Quellraster komplett (CSV), Skript als PDF… (Strg+P), Skript als Markdown… |
@@ -84,7 +84,7 @@ Die Testclips im Beispielprojekt sind schon da. Neu erzeugen lassen sie sich mit
 ## 2. Bedienung in Kürze
 
 - **Kapitel** stehen links in der Seitenleiste. Mit „+ Kapitel“ legt man ein neues an.
-- **✎ Bearbeiten / 👁 Lesen** schaltet zwischen Editor und lesbarer Ansicht um. Gespeichert wird automatisch etwa 1,5 Sekunden nach dem letzten Tastendruck, sofort mit **Strg+S**. Oben rechts steht „✓ gespeichert“ oder „● ungespeichert“.
+- **✎ Bearbeiten / 👁 Lesen** schaltet zwischen Editor und lesbarer Ansicht um. Gespeichert wird automatisch (wie oft, steht unter „Zusammen arbeiten“ in Abschnitt 4), sofort mit **Strg+S**, beim Kapitelwechsel, beim Wechsel in ein anderes Programm und beim Beenden. Oben rechts steht „✓ gespeichert“ oder „● ungespeichert“.
 - **Rechte Seite:** Sie zeigt immer die Szene, in der der Cursor steht. Beim Scrollen wechselt sie zu der Szene, die gerade im oberen Drittel zu sehen ist.
   - **Status:** ein Klick auf geplant → gedreht → Rohschnitt → Feinschnitt → fertig. Die Farbe erscheint auch im Skript.
   - **Bearbeitetes Material** (blau, mit Version v1, v2 …) und **Rohmaterial** (gelb) stehen getrennt. Ein Klick auf die Umschaltung im Clip ordnet ihn neu ein.
@@ -150,6 +150,8 @@ Schnittpult/
     │   ├── roh/            ← Kameradateien, gern nach Drehtag: roh/tag1/…
     │   ├── bearbeitet/     ← Exporte aus dem Schnittprogramm: S01_zutaten_v2.mp4
     │   └── fremd/          ← Musik, Archivbilder, fremde Clips
+    ├── anwesenheit/        ← wer gerade wo arbeitet (entsteht von selbst)
+    ├── erledigte-kopien/   ← zusammengeführte Konfliktkopien (kann gelöscht werden)
     └── .cache/             ← Vorschaubilder und Vorschauvideos (kann gelöscht werden)
 ```
 
@@ -163,7 +165,22 @@ Schnittpult/
 
 **Git:** Das Repo enthält nur das Programm und das Beispielprojekt. `projekt/` und Videodateien stehen in `.gitignore` und werden nicht hochgeladen. Den Film selbst teilt man separat, z. B. per Cloud-Ordner, Festplatte oder in einem eigenen privaten Repo.
 
-**Gleichzeitig arbeiten:** Wenn jemand anderes dieselbe Kapitel- oder Szenen-Datei geändert hat, während man selbst daran arbeitet, warnt das Schnittpult und fragt, welche Fassung gelten soll. Es überschreibt also nichts stillschweigend. Am besten teilt man trotzdem auf, wer welches Kapitel bearbeitet.
+### Zusammen arbeiten: Live-Abgleich
+
+Mehrere Leute können dasselbe Projekt gleichzeitig geöffnet haben, unter Windows und Linux gemischt. Der Projektordner liegt dazu in einem geteilten Ordner, z. B. Nextcloud, Syncthing, Dropbox oder OneDrive. Das Schnittpult braucht keinen eigenen Server: Es beobachtet nur die Projektdateien. Wie schnell eine Änderung ankommt, bestimmt deshalb vor allem das Cloud-Programm. Ist die Datei da, erscheint sie meist in weniger als einer Sekunde.
+
+- **Anzeige oben rechts:** „● Live“ heißt, alles läuft. Ein Klick darauf öffnet den Schalter und den Anzeigenamen. Beides steht auch im Menü **Datei**.
+- **Wer arbeitet wo:** In der Kapitelliste und an der Szene steht z. B. „Kim schreibt hier“. Den Namen fragt das Schnittpult einmal ab. Er ist freiwillig und frei wählbar; ohne Namen steht dort „Jemand“.
+- **Änderungen werden zusammengeführt:** Text zeilenweise, Szenendaten Feld für Feld. Der eigene Cursor, laufende Videos und begonnene Eingaben bleiben. Rückgängig nimmt nur die eigenen Änderungen zurück.
+- **Überschneidung:** Haben zwei dieselbe Zeile oder dasselbe Feld geändert, erscheint eine Leiste. „Beide Fassungen ansehen“ oder Strg+S zeigt sie nebeneinander: deine nehmen, andere nehmen oder beide behalten. Bis dahin wird die Datei nicht gespeichert. Ein Absatz ist im Skript meist *eine* Zeile. Schreiben zwei im selben Absatz, kommt also eine Nachfrage.
+- **Gesicherte Fassungen:** Vor jeder Überschneidung legt das Schnittpult die eigene Fassung auf dem eigenen Rechner ab, zu finden unter **Datei → Gesicherte Fassungen**. Dort liegt nach einem Absturz auch der letzte nicht gespeicherte Text, höchstens einige Sekunden alt.
+- **Konfliktkopien:** Legt das Cloud-Programm eine Kopie wie `01-zutaten (conflicted copy …).md` an, wird daraus kein Kapitel. Das Schnittpult bietet an, sie zusammenzuführen, und verschiebt sie danach nach `erledigte-kopien/`. Gelöscht wird nichts.
+- **Wie oft gespeichert wird:** Die erste Änderung nach einer Pause geht nach etwa 3 Sekunden in den Ordner. Wer weiterschreibt, speichert ungefähr alle 20 Sekunden, wenn jemand dasselbe Kapitel oder dieselbe Szene offen hat, sonst etwa jede Minute. So sammeln sich in der Cloud nicht unnötig viele Versionen.
+- **Ausschalten:** Ohne Live-Abgleich verhält sich das Schnittpult wie Version 1.2: Es speichert 1,5 Sekunden nach dem letzten Tastendruck und fragt nur beim Speichern, welche Fassung gelten soll.
+
+Wer noch Version 1.2 hat, kann im selben Projekt weiterarbeiten, sieht fremde Änderungen aber erst beim Neuladen. Konfliktkopien erscheinen dort wie bisher als eigene Kapitel.
+
+Im Projekt liegt pro Gerät eine kleine Datei in `anwesenheit/`. Sie enthält den Anzeigenamen, eine zufällige Nummer und das geöffnete Kapitel, aber keinen Rechner- oder Benutzernamen. Beim Beenden wird sie entfernt.
 
 ---
 
@@ -242,6 +259,8 @@ Hinweise:
 | Video zeigt nur Ton oder ist schwarz | Der Browser kann den Codec nicht abspielen, z. B. ProRes, HEVC oder manche `.MTS`-Dateien. Dann eine kleine Vorschaudatei (Proxy) erzeugen und *die* zuordnen: `ffmpeg -i ORIGINAL.MOV -vf scale=1280:-2 -c:v libx264 -crf 26 -c:a aac material/roh/…/NAME_proxy.mp4` |
 | Windows: „… in einem anderen Programm geöffnet“ beim Speichern oder Exportieren | Die Datei ist z. B. in Excel offen. Dort schließen und noch einmal versuchen. |
 | Keine Vorschaubilder (Linux) | ffmpeg ist nicht installiert (siehe oben). Abspielen geht trotzdem. |
+| „↻ Datei kommt an“ bleibt stehen | Das Cloud-Programm hat eine Datei noch nicht vollständig übertragen. Dort nachsehen, ob es pausiert oder einen Fehler meldet. |
+| Änderungen anderer kommen nicht an | Steht oben rechts „● Live“? Dann liegt es am Cloud-Programm: Läuft es, und ist der Ordner auf beiden Rechnern fertig synchronisiert? |
 | Szene rechts zeigt kein Material | Prüfen, ob die ID im Skript genau stimmt (Groß-/Kleinschreibung). |
 
 ---
@@ -252,12 +271,13 @@ Linux und Windows nutzen denselben Code. Alle Unterschiede stehen in `schnittpul
 
 - **Tests:** `python3 -m unittest discover -s tests`
 - **Selbsttest im echten Fenster:** `python3 werkzeuge/selbsttest.py selbsttest` (arbeitet auf einer Kopie des Beispielprojekts). Mit `SCHNITTPULT_PROXY=1` davor wird der Weg über Vorschauvideos erzwungen.
+- **Live-Abgleich mit zwei echten Fenstern:** `python3 tests/zwei_fenster.py` öffnet zwei Fenster auf zwei Kopien des Beispielprojekts und ahmt dazwischen einen Cloud-Dienst nach. Der Abgleich steht in `schnittpult/abgleich.py`, das Zusammenführen in `mischen.py`, die Anzeige in `static/live.js`.
 - **GitHub:** Repo ist <https://github.com/funboy1337/Schnittpult>. `.github/workflows/bauen.yml` testet und baut bei jedem Push auf `main` und in Pull Requests, veröffentlicht dabei aber nichts. Die Pakete hängen 7 Tage als *Artifacts* am Lauf. Reine README-Änderungen lösen keinen Lauf aus.
 - **Updater:** `schnittpult/aktualisierung.py`, das Repo steht dort als Konstante `REPO`. Jedes Paket wird gegen `SHA256SUMS` aus dem Release geprüft. Das schützt vor beschädigten Dateien; wer im Repo Releases veröffentlichen darf, kann aber allen Nutzern Programme schicken. Schreibrechte also sparsam vergeben und Zwei-Faktor-Anmeldung nutzen.
 
 ### Ein Update veröffentlichen
 
-1. `VERSION` in `schnittpult/app.py` erhöhen, immer dreiteilig, z. B. `"1.2.1"`.
+1. `VERSION` in `schnittpult/app.py` erhöhen, immer dreiteilig, z. B. `"1.3.1"`.
 2. Committen, auf `main` pushen und warten, bis der Lauf auf GitHub grün ist.
 3. Die passende Marke setzen und pushen:
 

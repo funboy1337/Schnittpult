@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 VERSION=$(python3 -c "import re;print(re.search(r'VERSION = \"(.+?)\"', open('schnittpult/app.py').read()).group(1))")
 ZIEL="dist/Schnittpult-$VERSION"
 rm -rf "$ZIEL" && mkdir -p "$ZIEL/programm/static"
-cp schnittpult/{app.py,aktualisierung.py,plattform.py,server.py,schnitt.py,selbsttest.py,schnittpult.svg,schnittpult-start} "$ZIEL/programm/"
+cp schnittpult/{app.py,abgleich.py,aktualisierung.py,mischen.py,plattform.py,server.py,schnitt.py,selbsttest.py,schnittpult.svg,schnittpult-start} "$ZIEL/programm/"
 cp schnittpult/static/* "$ZIEL/programm/static/"
 mkdir "$ZIEL/programm/beispielprojekt"
 cp -r beispielprojekt/{projekt.json,skript,szenen,material} "$ZIEL/programm/beispielprojekt/"

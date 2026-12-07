@@ -24,8 +24,9 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
+import abgleich
 import plattform
-from plattform import text_lesen
+from plattform import sicher_schreiben, text_lesen
 
 HIER = Path(__file__).resolve().parent
 STATIC = HIER / "static"
@@ -60,6 +61,9 @@ STANDARD_PROJEKT = {
     "rechteliste_spalten": [],
 }
 
+PROJEKT_FELDER = ("titel", "quellraster", "status", "woerter_pro_minute", "materialordner", "rechteliste_spalten",
+                  "rechteliste_bedingung")
+
 
 # ----------------------------------------------------------------- Hilfen
 
@@ -69,13 +73,6 @@ def jetzt_version(p: Path) -> str:
         return f"{st.st_mtime_ns}-{st.st_size}"
     except FileNotFoundError:
         return ""
-
-
-def sicher_schreiben(p: Path, daten: bytes):
-    p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = p.with_name(f".{p.name}.tmp{os.getpid()}")
-    tmp.write_bytes(daten)
-    plattform.ersetzen(tmp, p)
 
 
 def dauer_parsen(wert: str, einheit: str | None) -> float | None:
@@ -118,7 +115,8 @@ class Projekt:
         self.skript = self.wurzel / "skript"
         self.szenen = self.wurzel / "szenen"
         self.cache = self.wurzel / ".cache"
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
+        self.live: abgleich.Abgleich | None = None  # siehe live_starten()
         self.ffmpeg = plattform.programm_finden("ffmpeg")
         self.ffprobe = plattform.programm_finden("ffprobe")
         self._proxys: dict[str, dict] = {}
@@ -131,9 +129,40 @@ class Projekt:
 
     def konfig(self) -> dict:
         daten = dict(STANDARD_PROJEKT)
-        if self.datei.exists():
-            daten.update(json.loads(text_lesen(self.datei)))
+        if self.gibt_es(self.datei):
+            daten.update(json.loads(self.lesen(self.datei)))
         return daten
+
+    # ---- Dateien: mit Live-Abgleich gilt der geprüfte Stand, nicht eine halb angekommene Datei
+    def live_starten(self) -> "Projekt":
+        self.live = abgleich.Abgleich(self).starten()
+        return self
+
+    def _live_stand(self, p: Path) -> dict | None:
+        return self.live.frisch(p.relative_to(self.wurzel).as_posix()) if self.live and self.live.an else None
+
+    def gibt_es(self, p: Path) -> bool:
+        return bool(self._live_stand(p)) or p.exists()
+
+    def lesen(self, p: Path) -> str:
+        s = self._live_stand(p)
+        return s["text"] if s else text_lesen(p)
+
+    def version(self, p: Path) -> str:
+        return abgleich.version_von(self.lesen(p)) if self.gibt_es(p) else ""
+
+    def schreiben(self, p: Path, text: str, grundlage: str | None = None) -> str:
+        if self.live and self.live.an:
+            return self.live.schreiben(p.relative_to(self.wurzel).as_posix(), text, grundlage)
+        sicher_schreiben(p, text.encode("utf-8"))
+        return self.version(p)
+
+    def dateien(self, ordner: Path, endung: str) -> list[Path]:
+        if self.live and self.live.an:
+            with self.lock:
+                rel = ordner.relative_to(self.wurzel).as_posix() + "/"
+                return sorted(self.wurzel / r for r in self.live.stand if r.startswith(rel) and r not in self.live.kopien)
+        return sorted(ordner.glob("*" + endung))
 
     def wurzeln(self) -> list[Path]:
         """Ordner, aus denen Medien ausgeliefert werden dürfen."""
@@ -157,14 +186,14 @@ class Projekt:
     def kapitel_liste(self) -> list[dict]:
         self.skript.mkdir(parents=True, exist_ok=True)
         aus = []
-        for f in sorted(self.skript.glob("*.md")):
-            text = text_lesen(f)
+        for f in self.dateien(self.skript, ".md"):
+            text = self.lesen(f)
             titel = f.stem
             for zeile in text.splitlines():
                 if zeile.startswith("# "):
                     titel = zeile[2:].strip()
                     break
-            aus.append({"datei": f.name, "titel": titel, "version": jetzt_version(f)})
+            aus.append({"datei": f.name, "titel": titel, "version": abgleich.version_von(text)})
         return aus
 
     def kapitel_pfad(self, name: str) -> Path:
@@ -222,21 +251,29 @@ class Projekt:
 
     def szene_laden(self, sid: str) -> dict:
         p = self.szene_pfad(sid)
-        if p.exists():
-            d = json.loads(text_lesen(p))
+        if self.gibt_es(p):
+            d = json.loads(self.lesen(p))
         else:
             d = {"status": "geplant", "clips": [], "raster": [], "notiz": ""}
         d.setdefault("clips", [])
         d.setdefault("raster", [])
         d.setdefault("status", "geplant")
         d["id"] = sid
-        d["version"] = jetzt_version(p)
+        d["version"] = self.version(p)
+        return d
+
+    def clips_ergaenzen(self, d: dict) -> dict:
+        for c in d["clips"]:
+            mp = self.medium_pfad(c.get("pfad", ""))
+            c["_vorhanden"] = bool(mp)
+            if mp:
+                c["_info"] = self.probe(mp)
         return d
 
     def alle_szenen_daten(self) -> dict[str, dict]:
         aus = {}
         if self.szenen.exists():
-            for f in self.szenen.glob("*.json"):
+            for f in self.dateien(self.szenen, ".json"):
                 try:
                     aus[f.stem] = self.szene_laden(f.stem)
                 except (ValueError, json.JSONDecodeError):
@@ -249,7 +286,7 @@ class Projekt:
         kapitel, gesehen, doppelt = [], {}, []
         gesamt = 0.0
         for k in self.kapitel_liste():
-            text = text_lesen(self.skript / k["datei"])
+            text = self.lesen(self.skript / k["datei"])
             sz = self.szenen_parsen(text)
             zaehler: dict[str, int] = {}
             liste = []
@@ -433,7 +470,7 @@ class Projekt:
         w = csv.writer(puffer, delimiter=";", quoting=csv.QUOTE_MINIMAL)
         w.writerow(["Kapitel", "Szene", "Szenentitel", "Clip", "Clip-Art", "Version"] + [s["name"] for s in spalten])
         for kap in self.kapitel_liste():
-            text = text_lesen(self.skript / kap["datei"])
+            text = self.lesen(self.skript / kap["datei"])
             for s in self.szenen_parsen(text):
                 d = daten.get(s["id"])
                 if not d:
@@ -453,7 +490,7 @@ class Projekt:
     def skript_md(self) -> str:
         teile = []
         for kap in self.kapitel_liste():
-            teile.append(text_lesen(self.skript / kap["datei"]).rstrip())
+            teile.append(self.lesen(self.skript / kap["datei"]).rstrip())
         return "\n\n---\n\n".join(teile) + "\n"
 
     def skript_html(self) -> str:
@@ -464,7 +501,7 @@ class Projekt:
         rumpf = []
         inhalt = []
         for kap in ueb["kapitel"]:
-            text = text_lesen(self.skript / kap["datei"])
+            text = self.lesen(self.skript / kap["datei"])
             inhalt.append(f'<li><a href="#k-{html.escape(kap["datei"])}">{html.escape(kap["titel"])}</a>'
                           f' <span class="d">{zeit_format(kap["dauer"])}</span></li>')
             rumpf.append(f'<section class="kapitel" id="k-{html.escape(kap["datei"])}">')
@@ -634,22 +671,24 @@ class Handler(BaseHTTPRequestHandler):
                 return self.statisch(pfad[len("/static/"):])
             if pfad == "/api/projekt":
                 return self.json({"konfig": P.konfig(), "kapitel": P.kapitel_liste(),
-                                  "ordner": str(P.wurzel), "ffmpeg": bool(P.ffmpeg)})
+                                  "ordner": str(P.wurzel), "ffmpeg": bool(P.ffmpeg), "version": P.version(P.datei)})
             if pfad.startswith("/api/kapitel/"):
                 f = P.kapitel_pfad(pfad.split("/", 3)[3])
-                if not f.exists():
+                if not P.gibt_es(f):
                     return self.fehler(404, "Kapitel nicht gefunden")
-                text = text_lesen(f)
-                return self.json({"datei": f.name, "text": text, "version": jetzt_version(f),
+                text = P.lesen(f)
+                if eigen := P.live and P.live.an and P.live.eigener_stand("skript/" + f.name):
+                    text = eigen["text"]
+                return self.json({"datei": f.name, "text": text, "version": abgleich.version_von(text),
                                   "szenen": P.szenen_parsen(text)})
             if pfad.startswith("/api/szene/"):
-                d = P.szene_laden(pfad.split("/", 3)[3])
-                for c in d["clips"]:
-                    mp = P.medium_pfad(c.get("pfad", ""))
-                    c["_vorhanden"] = bool(mp)
-                    if mp:
-                        c["_info"] = P.probe(mp)
-                return self.json(d)
+                sid = pfad.split("/", 3)[3]
+                d = P.szene_laden(sid)
+                if eigen := P.live and P.live.an and P.live.eigener_stand(f"szenen/{sid}.json"):
+                    d = {**abgleich.szene_normal(json.loads(eigen["text"])), "id": sid, "version": eigen["version"]}
+                return self.json(P.clips_ergaenzen(d))
+            if pfad == "/api/live":
+                return self.json(P.live.warten(int(q.get("nr", ["0"])[0])) if P.live else {"nr": 0, "an": False, "name": ""})
             if pfad == "/api/szenen":
                 return self.json({k: {"status": v["status"], "clips": len(v["clips"])}
                                   for k, v in P.alle_szenen_daten().items()})
@@ -710,40 +749,65 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.koerper()
             with P.lock:
+                live = P.live if P.live and P.live.an else None
                 if pfad.startswith("/api/kapitel/"):
                     f = P.kapitel_pfad(pfad.split("/", 3)[3])
-                    if not body.get("neu") and f.exists() and body.get("version") != jetzt_version(f):
-                        return self.json({"fehler": "Die Datei wurde inzwischen außerhalb geändert.",
-                                          "konflikt": True, "text": text_lesen(f),
-                                          "version": jetzt_version(f)}, 409)
-                    if body.get("neu") and f.exists():
+                    text = body.get("text", "").replace("\r\n", "\n")
+                    if body.get("neu") and P.gibt_es(f):
                         return self.fehler(409, "Es gibt schon ein Kapitel mit diesem Dateinamen.")
-                    sicher_schreiben(f, body.get("text", "").encode("utf-8"))
-                    return self.json({"ok": True, "version": jetzt_version(f),
-                                      "szenen": P.szenen_parsen(body.get("text", ""))})
+                    if not body.get("neu") and (nein := self.veraltet(f, body.get("version"), live)):
+                        if nein == "konflikt":
+                            return self.json({"fehler": "Die Datei wurde inzwischen außerhalb geändert.",
+                                              "konflikt": True, "text": P.lesen(f), "version": P.version(f)}, 409)
+                        return self.json({"fehler": "Die Datei kommt gerade an oder wurde gelöscht.", nein: True}, 409)
+                    v = P.schreiben(f, text, body.get("version"))
+                    return self.json({"ok": True, "version": v, "szenen": P.szenen_parsen(text)})
                 if pfad.startswith("/api/szene/"):
-                    sid = pfad.split("/", 3)[3]
-                    f = P.szene_pfad(sid)
-                    if f.exists() and body.get("version") != jetzt_version(f):
-                        return self.json({"fehler": "Die Szenen-Datei wurde inzwischen außerhalb geändert.",
-                                          "konflikt": True}, 409)
+                    f = P.szene_pfad(pfad.split("/", 3)[3])
+                    nein = self.veraltet(f, body.get("version"), live)
+                    if nein and nein != "weg":  # gelöschte Szenendaten legt das Speichern wie bisher neu an
+                        return self.json({"fehler": "Die Szenen-Datei wurde inzwischen außerhalb geändert.", nein: True}, 409)
                     d = {k: v for k, v in body.items() if not k.startswith("_") and k not in ("id", "version")}
                     for c in d.get("clips", []):
                         for k in [k for k in c if k.startswith("_")]:
                             del c[k]
                         if c.get("pfad"):
                             c["pfad"] = plattform.schraegstriche(c["pfad"])
-                    sicher_schreiben(f, (json.dumps(d, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
-                    return self.json({"ok": True, "version": jetzt_version(f)})
+                    v = P.schreiben(f, json.dumps(d, ensure_ascii=False, indent=2) + "\n", body.get("version"))
+                    return self.json({"ok": True, "version": v})
                 if pfad == "/api/projekt":
+                    if live and body.get("version") is not None and (nein := self.veraltet(P.datei, body["version"], live)):
+                        return self.json({"fehler": "Die Projekt-Einstellungen wurden inzwischen außerhalb geändert.", nein: True}, 409)
                     k = P.konfig()
-                    for schluessel in ("titel", "quellraster", "status", "woerter_pro_minute",
-                                       "materialordner", "rechteliste_spalten", "rechteliste_bedingung"):
+                    for schluessel in PROJEKT_FELDER:
                         if schluessel in body:
                             k[schluessel] = body[schluessel]
                     k["materialordner"] = [plattform.schraegstriche(o) for o in k.get("materialordner", [])]
-                    sicher_schreiben(P.datei, (json.dumps(k, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+                    v = P.schreiben(P.datei, json.dumps(k, ensure_ascii=False, indent=2) + "\n", body.get("version"))
+                    return self.json({"ok": True, "version": v})
+                if pfad == "/api/live" and P.live:
+                    P.live.einstellen(**{k: body[k] for k in ("an", "name") if k in body})
+                    return self.json(P.live.lage())
+                if live and pfad == "/api/abgleich":
+                    r = live.abgleichen(body["art"], body.get("name"), body.get("version"), body["inhalt"], body.get("wahl"),
+                                        body.get("unveraendert"), body.get("basis"))
+                    if body["art"] == "szene" and "daten" in r:
+                        P.clips_ergaenzen(r["daten"])
+                    return self.json(r)
+                if live and pfad == "/api/uebernommen":
+                    live.uebernommen(body["art"], body.get("name"), body["version"], body.get("unveraendert"))
                     return self.json({"ok": True})
+                if live and pfad == "/api/entwurf":
+                    live.entwurf(body["art"], body.get("name"), body["inhalt"])
+                    return self.json({"ok": True})
+                if live and pfad == "/api/parken":
+                    live.parken(body["art"], body.get("name"), body["version"], body["inhalt"])
+                    return self.json({"ok": True})
+                if live and pfad == "/api/hier":
+                    live.hier(body.get("kapitel"), body.get("szene"), body.get("tippt"))
+                    return self.json({"ok": True})
+                if live and pfad == "/api/kopie":
+                    return self.json(live.kopie_mischen(body["datei"], body.get("wahl"), body.get("anwenden")))
             return self.fehler(404, "Nicht gefunden")
         except (ValueError, json.JSONDecodeError) as e:
             return self.fehler(400, str(e))
@@ -754,6 +818,13 @@ class Handler(BaseHTTPRequestHandler):
                                     f"geöffnet oder der Ordner schreibgeschützt? ({e.strerror or e})")
 
     do_POST = do_PUT
+
+    def veraltet(self, f: Path, version, live) -> str | None:
+        """None, wenn gespeichert werden darf, sonst „konflikt“, „warten“ oder „weg“."""
+        if live:
+            r = live.darf_schreiben(f.relative_to(self.projekt.wurzel).as_posix(), version)
+            return None if r == "ok" else r
+        return "konflikt" if f.exists() and version != self.projekt.version(f) else None
 
     # -- Dateien
     def statisch(self, name):
@@ -854,9 +925,20 @@ def ist_projekt(wurzel: Path) -> bool:
     return (wurzel / "projekt.json").is_file() or (wurzel / "skript").is_dir()
 
 
+def projekt_wechseln(wurzel: Path):
+    projekt_schliessen()
+    Handler.projekt = Projekt(wurzel).live_starten()
+
+
+@atexit.register
+def projekt_schliessen():
+    if Handler.projekt and Handler.projekt.live:
+        Handler.projekt.live.beenden()
+
+
 def starte_server(wurzel: Path, port: int = 0, token: str | None = None):
     """Startet den Server in einem Hintergrund-Thread. Gibt (server, port) zurück."""
-    Handler.projekt = Projekt(wurzel)
+    projekt_wechseln(wurzel)
     Handler.token = token
     srv = plattform.LokalerServer(("127.0.0.1", port), Handler)
     port = srv.server_address[1]
@@ -877,7 +959,7 @@ def main():
         print(f"Projektordner {wurzel} gibt es nicht – lege ein leeres Projekt an.")
         projekt_anlegen(wurzel)
 
-    Handler.projekt = Projekt(wurzel)
+    projekt_wechseln(wurzel)
     Handler.erlaubte_hosts = {f"localhost:{a.port}", f"127.0.0.1:{a.port}"}
     try:
         srv = plattform.LokalerServer(("127.0.0.1", a.port), Handler)

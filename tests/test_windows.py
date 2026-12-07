@@ -208,7 +208,11 @@ class Http(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.w = Path(t.name).resolve() / "Prüf Projekt"
         shutil.copytree(BASIS / "beispielprojekt", self.w, ignore=shutil.ignore_patterns(".cache"))
+        umgebung = mock.patch.dict(os.environ, {n: t.name for n in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA")})
+        umgebung.start()
+        self.addCleanup(umgebung.stop)
         self.srv, self.port = server.starte_server(self.w)
+        self.addCleanup(server.projekt_schliessen)
         self.addCleanup(self.srv.server_close)
         self.addCleanup(self.srv.shutdown)
 

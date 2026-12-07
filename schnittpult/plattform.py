@@ -123,6 +123,13 @@ def ersetzen(quelle: Path, ziel: Path, windows=WINDOWS, frist=3.0):
             pause = min(pause * 2, 0.4)
 
 
+def sicher_schreiben(p: Path, daten: bytes):
+    p.parent.mkdir(parents=True, exist_ok=True)
+    tmp = p.with_name(f".{p.name}.tmp{os.getpid()}")
+    tmp.write_bytes(daten)
+    ersetzen(tmp, p)
+
+
 # Unter Windows kommen MIME-Typen aus der Registry und sind dort oft verstellt (.js als text/plain).
 MIME = {
     ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml",

@@ -17,11 +17,12 @@ from pathlib import Path
 HIER = Path(__file__).resolve().parent
 sys.path.insert(0, str(HIER))
 
+import abgleich  # noqa: E402
 import aktualisierung  # noqa: E402
 import plattform  # noqa: E402
 import server  # noqa: E402
 
-from PySide6.QtCore import (QByteArray, QLockFile, QMarginsF, QObject, QStandardPaths, QTimer, QUrl, Qt,  # noqa: E402
+from PySide6.QtCore import (QByteArray, QFileSystemWatcher, QLockFile, QMarginsF, QObject, QStandardPaths, QTimer, QUrl, Qt,  # noqa: E402
                             Signal)
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPageLayout, QPageSize  # noqa: E402
 from PySide6.QtNetwork import QNetworkCookie  # noqa: E402
@@ -30,7 +31,7 @@ from PySide6.QtWebEngineCore import (QWebEnginePage, QWebEngineProfile, QWebEngi
 from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QPushButton, QTextBrowser  # noqa: E402
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 KONFIG = plattform.konfig_ordner() / "einstellungen.json"
 BEVORZUGTER_PORT = 47615
 UPDATE_ERSTMALS = 5_000  # ms nach dem Start
@@ -240,6 +241,42 @@ class Aktualisierer(QObject):
                 subprocess.Popen([sys.executable], env=aktualisierung.saubere_umgebung())
 
 
+class Waechter(QObject):
+    """Meldet Änderungen im Projektordner sofort an den Live-Abgleich. Der sieht zusätzlich selbst regelmäßig nach,
+    denn auf Netzlaufwerken und nach dem Ersetzen von Dateien bleibt so eine Meldung manchmal aus."""
+    def __init__(self, fenster):
+        super().__init__(fenster)
+        self.w = None
+        self.uhr = QTimer(self)
+        self.uhr.setSingleShot(True)
+        self.uhr.setInterval(500)
+        self.uhr.timeout.connect(self.ergaenzen)
+
+    def beobachten(self, wurzel: Path):
+        self.wurzel = wurzel
+        if self.w:
+            self.w.deleteLater()
+        self.w = QFileSystemWatcher(self)
+        self.w.fileChanged.connect(self.bemerkt)
+        self.w.directoryChanged.connect(self.bemerkt)
+        self.ergaenzen()
+
+    def bemerkt(self, _):
+        if server.Handler.projekt and server.Handler.projekt.live:
+            server.Handler.projekt.live.anstossen()
+        if not self.uhr.isActive():
+            self.uhr.start()
+
+    def ergaenzen(self):
+        """Ersetzte Dateien fallen aus der Überwachung, neue kommen hinzu."""
+        soll = [self.wurzel, self.wurzel / "projekt.json"]
+        for o, muster in (("skript", "*.md"), ("szenen", "*.json"), ("anwesenheit", "*.json")):
+            soll += [self.wurzel / o, *(self.wurzel / o).glob(muster)]
+        fehlt = {str(p) for p in soll if p.exists()} - set(self.w.files()) - set(self.w.directories())
+        if fehlt:
+            self.w.addPaths(sorted(fehlt))
+
+
 class Hauptfenster(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -286,6 +323,7 @@ class Hauptfenster(QMainWindow):
         self.seite.fullScreenRequested.connect(self.vollbild_anfrage)
         self.setCentralWidget(self.ansicht)
         self.updates = Aktualisierer(self)
+        self.waechter = Waechter(self)
         self.menues_bauen()
         self.statusBar().hide()
 
@@ -312,11 +350,17 @@ class Hauptfenster(QMainWindow):
         self.zuletzt_menue.aboutToShow.connect(self.zuletzt_fuellen)
         d.addSeparator()
         self.aktion(d, "Neues Kapitel …", lambda: self.js("SP.neuesKapitel()"), "Ctrl+Shift+K")
-        self.aktion(d, "Speichern", lambda: self.js("SP.speichern().then(()=>SP.meldung('Gespeichert.'))"),
+        self.aktion(d, "Speichern", lambda: self.js("SP.vonHand().then(()=>SP.istUngespeichert()||SP.meldung('Gespeichert.'))"),
                     QKeySequence.StandardKey.Save, "speichern")
         d.addSeparator()
         self.aktion(d, "Projektordner im Dateimanager zeigen", self.ordner_zeigen)
         self.aktion(d, "Materialordner hinzufügen …", self.materialordner_hinzu)
+        self.aktion(d, "Gesicherte Fassungen", self.sicherungen_zeigen)
+        d.addSeparator()
+        live = self.aktion(d, "Live-Abgleich", lambda an: self.js(f"SP.liveSetzen({json.dumps(an)})"), name="live")
+        live.setCheckable(True)
+        d.aboutToShow.connect(lambda: live.setChecked(abgleich.einstellungen()["an"]))
+        self.aktion(d, "Anzeigename …", lambda: self.js("SP.live()"), name="anzeigename")
         d.addSeparator()
         self.aktion(d, "Beenden", self.close, "Ctrl+Q")  # StandardKey.Quit ist unter Windows leer
 
@@ -330,7 +374,8 @@ class Hauptfenster(QMainWindow):
             if text is None:
                 b.addSeparator()
                 continue
-            self.aktion(b, text, lambda _=False, w=wa: self.seite.triggerAction(w), k)
+            self.aktion(b, text, (lambda _=False, w=wa: self.verlauf(w)) if wa in (WA.Undo, WA.Redo)
+                        else lambda _=False, w=wa: self.seite.triggerAction(w), k)
         b.addSeparator()
         self.aktion(b, "Neue Szene einfügen", lambda: self.js("SP.neueSzene()"), "Ctrl+Shift+N", "neue-szene")
         self.aktion(b, "Quellraster && Projekt-Einstellungen", lambda: self.js("SP.ansicht('einstellungen')"), "Ctrl+,")
@@ -371,8 +416,18 @@ class Hauptfenster(QMainWindow):
         self.aktion(h, f"Version {VERSION}", self.ueber, name="version").setEnabled(False)
         self.aktion(h, "Über Schnittpult", self.ueber)
 
+    def verlauf(self, wa):
+        self.js(f"SP.rueckgaengig({json.dumps(wa == WA.Redo)})")
+
     def kontextmenue(self, punkt):
         menue = self.ansicht.createStandardContextMenu()
+        for wa, text in ((WA.Undo, "Rückgängig"), (WA.Redo, "Wiederholen")):  # der Editor führt seinen Verlauf selbst
+            a = self.seite.action(wa)
+            if a in menue.actions():
+                ersatz = QAction(text, menue)
+                ersatz.triggered.connect(lambda _=False, w=wa: self.verlauf(w))
+                menue.insertAction(a, ersatz)
+                menue.removeAction(a)
         verboten = {self.seite.action(w) for w in NICHT_IM_KONTEXTMENUE}
         for a in list(menue.actions()):
             if a in verboten:
@@ -425,11 +480,13 @@ class Hauptfenster(QMainWindow):
                 self.profil.cookieStore().setCookie(cookie, QUrl(self.basis()))
                 QTimer.singleShot(1500, lambda: cookie_da(cookie))  # Sicherheitsnetz
                 self.wurzel = wurzel
+                self.waechter.beobachten(wurzel)
                 self.zuletzt_merken(wurzel)
                 return
             else:
-                server.Handler.projekt = server.Projekt(wurzel)
+                server.projekt_wechseln(wurzel)
             self.wurzel = wurzel
+            self.waechter.beobachten(wurzel)
             self.zuletzt_merken(wurzel)
             self.seite.setUrl(QUrl(self.basis() + "/"))
 
@@ -483,6 +540,12 @@ class Hauptfenster(QMainWindow):
         if self.wurzel:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.wurzel)))
 
+    def sicherungen_zeigen(self):
+        if self.wurzel:
+            o = server.Handler.projekt.live.sicherungen
+            o.mkdir(parents=True, exist_ok=True)
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(o)))
+
     def materialordner_hinzu(self):
         if not self.wurzel:
             return
@@ -493,8 +556,7 @@ class Hauptfenster(QMainWindow):
         rel = plattform.projekt_pfad(Path(pfad).resolve(), self.wurzel)
         if rel not in k.get("materialordner", []):
             k.setdefault("materialordner", []).append(rel)
-            server.sicher_schreiben(server.Handler.projekt.datei,
-                                    (json.dumps(k, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+            server.Handler.projekt.schreiben(server.Handler.projekt.datei, json.dumps(k, ensure_ascii=False, indent=2) + "\n")
         self.js(f"SP.meldung({json.dumps('Materialordner hinzugefügt: ' + rel)}); SP.ansicht('scan')")
 
     # ------------------------------------------------------------ Exporte
@@ -655,6 +717,7 @@ class Hauptfenster(QMainWindow):
                         "Einige Änderungen konnten nicht gespeichert werden. Trotzdem schließen?") != QMessageBox.StandardButton.Yes:
                     return
                 self.schliessen_ok = True
+                server.projekt_schliessen()
                 self.close()
             self.js_warten("SP.istUngespeichert()", pruefen, 2.0)
         self.js_warten("SP.speichern()", gespeichert, 4.0)

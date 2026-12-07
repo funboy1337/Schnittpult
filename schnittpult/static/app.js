@@ -207,22 +207,27 @@ async function start() {
   const p = await api("GET", "/api/projekt");
   S.konfig = p.konfig;
   S.kapitel = p.kapitel;
+  S.projektVersion = p.version;
   $("#projekttitel").textContent = "· " + (S.konfig.titel || "");
   document.title = "Schnittpult – " + (S.konfig.titel || "");
   S.status = await api("GET", "/api/szenen");
+  L.lage = await api("GET", "/api/live?nr=0");
+  L.an = L.lage.an;
+  L.hinweisNr = L.lage.nr;
   kapitelListeZeichnen();
   const merk = localStorage.getItem("schnittpult.kapitel");
   const erstes = S.kapitel.find((k) => k.datei === merk) || S.kapitel[0];
   if (erstes) await kapitelOeffnen(erstes.datei);
   const breite = localStorage.getItem("schnittpult.breite");
   if (breite) document.documentElement.style.setProperty("--links-breite", breite);
+  liveStarten();
 }
 
 // ------------------------------------------------------------ Kapitel
 function kapitelListeZeichnen() {
-  $("#kapitelliste").innerHTML = S.kapitel.map((k, i) =>
+  setzen($("#kapitelliste"), S.kapitel.map((k, i) =>
     `<li data-datei="${esc(k.datei)}" class="${k.datei === S.akt ? "aktiv" : ""}" title="${esc(k.datei)}">
-      <span class="nr">${i + 1}</span>${esc(k.titel)}</li>`).join("");
+      <span class="nr">${i + 1}</span><span class="t">${esc(k.titel)}</span>${werHier("kapitel", k.datei)}</li>`).join(""));
 }
 
 $("#kapitelliste").addEventListener("click", async (e) => {
@@ -230,22 +235,41 @@ $("#kapitelliste").addEventListener("click", async (e) => {
   if (li) { zeigeAnsicht("skript"); await kapitelOeffnen(li.dataset.datei); }
 });
 
+let oeffnenNr = 0;
 async function kapitelOeffnen(datei, szeneId) {
-  if (S.akt && datei !== S.akt) await kapitelSpeichern();
-  const k = await api("GET", "/api/kapitel/" + encodeURIComponent(datei));
+  const nr = ++oeffnenNr;
+  const anfang = () => {
+    const ziel = szeneId && S.szenen.find((s) => s.id === szeneId);
+    if (ziel) springeZuSzene(ziel.id);
+    else if (S.szenen[0]) szeneWaehlen(S.szenen[0].id);
+    else szeneWaehlen(null);
+  };
+  if (S.akt) await kapitelVerlassen();
+  if (datei === S.akt && (L.an || kapitelOffen())) {  // ist schon offen und aktuell
+    if (!szeneId) editor.scrollTop = 0;
+    return anfang();
+  }
+  let k;
+  try { k = await api("GET", "/api/kapitel/" + encodeURIComponent(datei)); } catch (e) { return toast(e.message, true); }
+  if (S.akt && S.akt !== datei) await kapitelVerlassen();  // während des Ladens weitergetippt
+  if (nr !== oeffnenNr) return;
+  clearTimeout(speicherTimer);
   S.akt = k.datei;
   S.version = k.version;
   S.gespeicherterText = k.text;
   editor.value = k.text;
   editor.scrollTop = 0;
+  L.konflikt = L.geparkt = null; L.weg = false;
+  verlaufNeu();
   localStorage.setItem("schnittpult.kapitel", datei);
   kapitelListeZeichnen();
+  leistenZeichnen();
   textGeaendert(true);
   speicherAnzeige("gespeichert");
-  const ziel = szeneId && S.szenen.find((s) => s.id === szeneId);
-  if (ziel) springeZuSzene(ziel.id);
-  else if (S.szenen[0]) szeneWaehlen(S.szenen[0].id);
-  else szeneWaehlen(null);
+  const da = L.an && L.lage.kapitel.find((x) => x.datei === datei);
+  if (da && da.version !== k.version) reihe("kapitel", () => kapitelAbgleichen());
+  anfang();
+  hierMelden();
 }
 
 $("#neues-kapitel").addEventListener("click", async () => {
@@ -298,10 +322,10 @@ function hintergrundZeichnen() {
 }
 
 function szenenListeZeichnen() {
-  $("#szenenliste").innerHTML = S.szenen.map((s) =>
+  setzen($("#szenenliste"), S.szenen.map((s) =>
     `<li data-sid="${esc(s.id)}" class="${s.id === S.aktSzene ? "aktiv" : ""}" title="${esc(s.titel)}">
-      <span class="punkt" style="--f:${farbe(s.id)}"></span><span class="nr">${esc(s.id)}</span>${esc(s.titel)}</li>`).join("")
-    || `<li class="leise" style="cursor:default;color:var(--leise)">Noch keine Szenen</li>`;
+      <span class="punkt" style="--f:${farbe(s.id)}"></span><span class="nr">${esc(s.id)}</span><span class="t">${esc(s.titel)}</span>${werHier("szene", s.id)}</li>`).join("")
+    || `<li class="leise" style="cursor:default;color:var(--leise)">Noch keine Szenen</li>`);
 }
 
 $("#szenenliste").addEventListener("click", (e) => {
@@ -309,12 +333,38 @@ $("#szenenliste").addEventListener("click", (e) => {
   if (li) springeZuSzene(li.dataset.sid);
 });
 
-editor.addEventListener("input", () => {
-  textGeaendert();
-  speicherAnzeige("ungespeichert");
+function kapitelPlanen(pause) {
   clearTimeout(speicherTimer);
-  speicherTimer = setTimeout(kapitelSpeichern, 1500);
+  speicherTimer = setTimeout(kapitelSpeichern, pause ?? (L.an ? speicherPause("kapitel") : 1500));
+}
+function editorGeaendert() {
+  textGeaendert();
+  speicherAnzeige(L.konflikt ? "Überschneidung" : "ungespeichert", L.konflikt ? "fehler" : "");
+  kapitelPlanen();
+  if (L.an) entwurfPlanen();
+  hierMelden(true);
+}
+editor.addEventListener("input", (e) => {
+  if (/^history/.test(e.inputType || "")) {  // eingebautes Rückgängig aus einem anderen Feld darf den Editor nicht treffen
+    const oben = editor.scrollTop;
+    editor.value = verlauf.text;
+    editor.scrollTop = oben;
+    return;
+  }
+  verlaufMerken(e.inputType);
+  editorGeaendert();
   setTimeout(szeneAmCursor, 130);
+});
+editor.addEventListener("beforeinput", (e) => {
+  if (!/^history/.test(e.inputType)) return;
+  e.preventDefault();
+  if (!verlauf.anderesFeld) verlaufSchritt(e.inputType === "historyUndo");
+});
+document.addEventListener("keydown", (e) => {
+  const t = e.key.toLowerCase();
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || (t !== "z" && t !== "y")) return;
+  e.preventDefault();
+  rueckgaengig(t === "y" || e.shiftKey);
 });
 editor.addEventListener("scroll", () => {
   hintergrund.scrollTop = editor.scrollTop;
@@ -373,39 +423,57 @@ function springeZuSzene(sid) {
   }
 }
 
-async function kapitelSpeichern(ueberschreiben = false) {
+function kapitelSpeichern() {
   clearTimeout(speicherTimer);
-  if (!S.akt || editor.value === S.gespeicherterText) return;
-  const text = editor.value;
-  speicherAnzeige("speichert …");
-  try {
-    const r = await api("PUT", "/api/kapitel/" + encodeURIComponent(S.akt), { text, version: S.version });
-    S.version = r.version;
-    S.gespeicherterText = text;
-    speicherAnzeige(editor.value === text ? "gespeichert" : "ungespeichert");
-    const k = S.kapitel.find((x) => x.datei === S.akt);
-    const h = /^# (.+)$/m.exec(text);
-    if (k && h && k.titel !== h[1].trim()) { k.titel = h[1].trim(); kapitelListeZeichnen(); }
-  } catch (e) {
-    if (e.status === 409 && e.daten && e.daten.konflikt) {
+  return kapitelOffen() || L.konflikt ? reihe("kapitel", kapitelSichern) : ketten.kapitel;
+}
+
+async function kapitelSichern() {
+  for (let i = 0; i < 10; i++) {
+    if (L.weg || !(kapitelOffen() || L.konflikt)) return;
+    if (L.konflikt && !(await kapitelAbgleichen())) return;
+    if (!kapitelOffen()) return;
+    const text = editor.value, datei = S.akt;
+    speicherAnzeige("speichert …");
+    try {
+      const r = await api("PUT", "/api/kapitel/" + encodeURIComponent(datei), { text, version: S.version });
+      geschrieben("kapitel");
+      if (S.akt !== datei) return;
+      S.version = r.version;
+      S.gespeicherterText = text;
+      L.geparkt = null;
+      speicherAnzeige(editor.value === text ? "gespeichert" : "ungespeichert");
+      if (editor.value !== text) kapitelPlanen();
+      const k = S.kapitel.find((x) => x.datei === datei);
+      const h = /^# (.+)$/m.exec(text);
+      if (k && h && k.titel !== h[1].trim()) { k.titel = h[1].trim(); kapitelListeZeichnen(); }
+      return;
+    } catch (e) {
+      if (e.status === 409 && L.an && e.daten) {
+        if (await kapitelAbgleichen()) continue;
+        if (!L.konflikt) speicherAnzeige("ungespeichert");
+        return;
+      }
+      if (e.status !== 409 || !e.daten || !e.daten.konflikt) {
+        speicherAnzeige("Speichern fehlgeschlagen", "fehler");
+        toast("Speichern fehlgeschlagen: " + e.message, true);
+        if (L.an) kapitelPlanen(5000);
+        return;
+      }
       speicherAnzeige("Konflikt!", "fehler");
       const { wert } = await dialog("Datei wurde woanders geändert",
         `<p>Das Kapitel <b>${esc(S.akt)}</b> wurde inzwischen außerhalb des Schnittpults geändert
          (z. B. durch eine andere Person über den geteilten Ordner).</p>
          <p>Was soll passieren?</p>`,
         [["laden", "Fremde Version laden (meine Änderungen verwerfen)"], ["meins", "Meine Version behalten", "primaer"]]);
-      if (wert === "meins") {
-        S.version = e.daten.version;
-        return kapitelSpeichern(true);
-      }
       S.version = e.daten.version;
+      if (wert === "meins") continue;
       S.gespeicherterText = e.daten.text;
       editor.value = e.daten.text;
+      verlaufNeu();
       textGeaendert(true);
       speicherAnzeige("gespeichert");
-    } else {
-      speicherAnzeige("Speichern fehlgeschlagen", "fehler");
-      toast("Speichern fehlgeschlagen: " + e.message, true);
+      return;
     }
   }
 }
@@ -419,12 +487,16 @@ function speicherAnzeige(text, klasse) {
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
     e.preventDefault();
-    kapitelSpeichern();
-    szeneSpeichern();
+    vonHandSpeichern();
   }
 });
+async function vonHandSpeichern() {
+  await kapitelSpeichern(); await szeneSpeichern();
+  if (L.konflikt) return kapitelEntscheiden();
+  if (L.szeneKonflikt) return szeneEntscheiden();
+}
 window.addEventListener("beforeunload", (e) => {
-  if (editor.value !== S.gespeicherterText || szeneSpeicherTimer) { kapitelSpeichern(); szeneSpeichern(); e.preventDefault(); }
+  if ((kapitelOffen() && L.geparkt !== editor.value) || (szeneOffen && !(S.daten && L.szeneGeparkt === szenenKern(S.daten)))) { kapitelSpeichern(); szeneSpeichern(); e.preventDefault(); }
 });
 
 $("#szene-einfuegen").addEventListener("click", async () => {
@@ -447,6 +519,7 @@ $("#szene-einfuegen").addEventListener("click", async () => {
   const cursor = pos + block.indexOf("BILD: ") + 6;
   editor.setSelectionRange(cursor, cursor);
   editor.dispatchEvent(new Event("input"));
+  kapitelSpeichern();
   toast(`Szene ${id} eingefügt – Titel in Anführungszeichen anpassen.`);
 });
 
@@ -507,16 +580,20 @@ lesen.addEventListener("dblclick", (e) => {
 })();
 
 // ------------------------------------------------------------ Szenenpanel
-let ladeZaehler = 0;
+let ladeZaehler = 0, wahlZaehler = 0;
 async function szeneWaehlen(sid) {
   if (sid === S.aktSzene && S.daten && S.daten.id === sid) return;
-  await szeneSpeichern();
+  const wunsch = ++wahlZaehler;
+  await szeneVerlassen();
+  if (wunsch !== wahlZaehler) return;
   S.aktSzene = sid;
+  hierMelden();
   $$(".sz", hintergrund).forEach((d) => d.classList.toggle("aktiv", d.dataset.sid === sid));
   $$(".szene", lesen).forEach((d) => d.classList.toggle("aktiv", d.dataset.sid === sid));
   $$("#szenenliste li").forEach((li) => li.classList.toggle("aktiv", li.dataset.sid === sid));
   S.offenePlayer.clear();
   if (!sid) {
+    ladeZaehler++;
     S.daten = null;
     panel.innerHTML = `<div class="leer">Dieses Kapitel hat noch keine Szenen.<br>Mit <b>+ Szene</b> eine anlegen oder tippen:<br><code>::: szene S10 "Titel"</code> … <code>:::</code></div>`;
     return;
@@ -524,52 +601,86 @@ async function szeneWaehlen(sid) {
   const nr = ++ladeZaehler;
   const d = await api("GET", "/api/szene/" + encodeURIComponent(sid));
   if (nr !== ladeZaehler) return;
+  if (szeneOffen) await szeneVerlassen();  // während des Ladens noch etwas in der alten Szene geändert
+  if (nr !== ladeZaehler) return;
   S.daten = d;
+  L.szeneKonflikt = null;
   panelZeichnen();
+  if (L.an && ((L.lage.szenen[sid] || {}).version || "") !== d.version) reihe("szene", () => szeneAbgleichen());
 }
 
 function aktSzenenInfo() { return S.szenen.find((s) => s.id === S.aktSzene) || { id: S.aktSzene, titel: "", dauer: 0 }; }
 
-let szeneSpeicherTimer = null;
-function szeneGeaendert(neuZeichnen = false) {
+let szeneSpeicherTimer = null, szeneOffen = false;  // szeneOffen: es gibt ungespeicherte Änderungen
+function szenePlanen(pause) {
   clearTimeout(szeneSpeicherTimer);
-  szeneSpeicherTimer = setTimeout(szeneSpeichern, 700);
-  speicherAnzeige("ungespeichert");
+  szeneSpeicherTimer = setTimeout(szeneSpeichern, pause ?? (L.an ? speicherPause("szene", 700) : 700));
+}
+function szeneGeaendert(neuZeichnen = false) {
+  szeneOffen = true;
+  szenePlanen();
+  if (L.an) entwurfPlanen();
+  hierMelden(true);
+  speicherAnzeige(L.szeneKonflikt ? "Überschneidung" : "ungespeichert", L.szeneKonflikt ? "fehler" : "");
   if (neuZeichnen) panelZeichnen();
 }
-async function szeneSpeichern() {
-  if (!szeneSpeicherTimer || !S.daten) return;
+function szeneSpeichern() {
   clearTimeout(szeneSpeicherTimer);
-  szeneSpeicherTimer = null;
-  const d = S.daten;
-  try {
-    const r = await api("PUT", "/api/szene/" + encodeURIComponent(d.id), d);
-    d.version = r.version;
-    S.status[d.id] = { status: d.status, clips: d.clips.length };
-    if (editor.value === S.gespeicherterText) speicherAnzeige("gespeichert");
-  } catch (e) {
-    if (e.status === 409) {
-      toast(`Szene ${d.id} wurde außerhalb geändert – ich lade die aktuelle Fassung neu. Deine letzte Änderung bitte prüfen.`, true);
-      S.daten = await api("GET", "/api/szene/" + encodeURIComponent(d.id));
-      panelZeichnen();
-    } else {
-      speicherAnzeige("Speichern fehlgeschlagen", "fehler");
-      toast("Szene konnte nicht gespeichert werden: " + e.message, true);
+  return szeneOffen && S.daten ? reihe("szene", szeneSichern) : ketten.szene;
+}
+async function szeneSichern() {
+  for (let i = 0; i < 10; i++) {
+    if (!szeneOffen || !S.daten) return;
+    if (L.szeneKonflikt && !(await szeneAbgleichen())) return;
+    if (!szeneOffen || !S.daten) return;
+    const d = S.daten;
+    szeneOffen = false;
+    try {
+      const r = await api("PUT", "/api/szene/" + encodeURIComponent(d.id), d);
+      geschrieben("szene");
+      d.version = r.version;
+      S.status[d.id] = { status: d.status, clips: d.clips.length };
+      if (szeneOffen) szenePlanen();
+      else if (!kapitelOffen()) speicherAnzeige("gespeichert");
+      return;
+    } catch (e) {
+      if (e.status === 409 && L.an && S.daten === d) {
+        szeneOffen = true;
+        if (await szeneAbgleichen()) continue;
+        return;
+      }
+      if (e.status === 409) {
+        toast(`Szene ${d.id} wurde außerhalb geändert – ich lade die aktuelle Fassung neu. Deine letzte Änderung bitte prüfen.`, true);
+        S.daten = await api("GET", "/api/szene/" + encodeURIComponent(d.id));
+        panelZeichnen();
+      } else {
+        speicherAnzeige("Speichern fehlgeschlagen", "fehler");
+        toast("Szene konnte nicht gespeichert werden: " + e.message, true);
+        if (L.an) { szeneOffen = true; szenePlanen(5000); }
+      }
+      return;
     }
   }
 }
 
 function panelZeichnen() {
-  const d = S.daten, info = aktSzenenInfo();
   // offene Player merken
   const zeiten = {};
   $$(".player video, .player audio", panel).forEach((v) => (zeiten[v.dataset.clip] = v.currentTime));
+  panel.innerHTML = panelHtml();
+  // Player wiederherstellen
+  S.offenePlayer.forEach((cid) => playerOeffnen(cid, zeiten[cid]));
+}
+
+function panelHtml() {
+  const d = S.daten, info = aktSzenenInfo();
   const st = S.konfig.status;
   const bearb = d.clips.filter((c) => c.art === "bearbeitet").sort((a, b) => (b.version || 0) - (a.version || 0));
   const roh = d.clips.filter((c) => c.art !== "bearbeitet");
-  panel.innerHTML = `
+  return `
     <div class="sp-kopf"><span class="id">${esc(d.id)}</span><h2>${esc(info.titel || "(ohne Titel)")}</h2>
       <span class="dauer" title="${info.dauerFest != null ? "fest angegeben (dauer=…)" : "geschätzt aus der Wortzahl"}">≈ ${dauerText(info.dauer)} min</span></div>
+    <div class="sp-wer">${werHier("szene", d.id)}</div>
     <div class="statusleiste">${st.map((s, i) => `${i ? '<span class="pfeil">→</span>' : ""}<button data-status="${esc(s.id)}" style="--f:${s.farbe}" class="${d.status === s.id ? "aktiv" : ""}">${esc(s.name)}</button>`).join("")}</div>
     <textarea class="feld notiz" placeholder="Notiz zur Szene (Drehort, offene Fragen …)">${esc(d.notiz || "")}</textarea>
 
@@ -584,8 +695,6 @@ function panelZeichnen() {
     <div class="abschnitt"><h3>Quellraster <span class="anzahl">${d.raster.length}</span>
       <span class="rechtsbuendig"><button class="klein" id="raster-neu">+ Zeile</button></span></h3>
       ${rasterHtml()}</div>`;
-  // Player wiederherstellen
-  S.offenePlayer.forEach((cid) => playerOeffnen(cid, zeiten[cid]));
 }
 
 function clipHtml(c) {
@@ -759,7 +868,7 @@ function kommentarHinzu(c, karte) {
   if (!text) { feld.focus(); return; }
   const p = $(".player video, .player audio", karte);
   c.kommentare = c.kommentare || [];
-  c.kommentare.push({ t: p ? Math.round(p.currentTime * 100) / 100 : 0, text });
+  c.kommentare.push({ id: neueId("k"), t: p ? Math.round(p.currentTime * 100) / 100 : 0, text });
   szeneGeaendert(true);
   $(`.clip[data-clip="${CSS.escape(c.id)}"] input[data-feld="kommentar"]`, panel)?.focus();
 }
@@ -842,7 +951,7 @@ async function clipZuordnenDialog(art) {
      <div class="dialog-liste">${liste || "<p><i>Keine neuen Dateien gefunden.</i></p>"}</div>
      <p>Oder Pfad von Hand (relativ zum Projektordner):<br><input type="text" name="hand" style="width:100%" placeholder="material/roh/tag1/clip_12.mp4"></p>`,
     [["abbrechen", "Abbrechen"], ["ok", "Zuordnen", "primaer"]]);
-  if (wert !== "ok") return;
+  if (wert !== "ok" || !S.daten || S.daten.id !== sid) return;
   const pfade = $$('input[name="w"]:checked', form).map((x) => scan.neu[Number(x.value)].pfad);
   if (form.hand.value.trim()) pfade.push(form.hand.value.trim());
   let ver = Math.max(0, ...S.daten.clips.filter((c) => c.art === "bearbeitet").map((c) => c.version || 0));
@@ -851,9 +960,9 @@ async function clipZuordnenDialog(art) {
     S.daten.clips.push({ id: neueId(), pfad: p, art, version: art === "bearbeitet" ? (vorschlag && vorschlag.version) || ++ver : null, kommentare: [] });
   }
   if (!pfade.length) return;
-  await szeneGeaendert(); await szeneSpeichern();
-  S.daten = await api("GET", "/api/szene/" + encodeURIComponent(sid));
-  panelZeichnen();
+  szeneGeaendert(); await szeneSpeichern();
+  const frisch = await api("GET", "/api/szene/" + encodeURIComponent(sid));
+  if (!szeneOffen && S.aktSzene === sid) { S.daten = frisch; panelZeichnen(); }
   toast(`${pfade.length} Clip(s) zugeordnet.`);
 }
 
@@ -880,9 +989,9 @@ async function oeffneSzeneAusUebersicht(datei, sid) {
   else springeZuSzene(sid);
 }
 
-async function uebersichtZeichnen() {
+async function uebersichtZeichnen(still = false) {  // still: auffrischen, ohne dass es flackert
   const el = $("#ansicht-uebersicht");
-  el.innerHTML = "<p>Lade …</p>";
+  if (!still) el.innerHTML = "<p>Lade …</p>";
   const u = await api("GET", "/api/uebersicht");
   const st = S.konfig.status;
   const alle = u.kapitel.flatMap((k) => k.szenen.map((s) => ({ ...s, kapitel: k })));
@@ -891,6 +1000,7 @@ async function uebersichtZeichnen() {
   const balken = (z, n) => `<div class="balken">${st.map((s) => z[s.id] ? `<div style="--f:${s.farbe};width:${(z[s.id] / n) * 100}%" title="${esc(s.name)}: ${z[s.id]}"></div>` : "").join("")}</div>`;
   const ohne = alle.filter((s) => !s.roh && !s.bearbeitet);
   const fertig = gesamtZ.fertig || 0;
+  const oben = el.scrollTop;
   el.innerHTML = `<h1 style="display:flex;align-items:center;gap:12px">Übersicht <button id="ueb-schnitt" class="klein">🎬 Export ins Schnittprogramm …</button></h1>
     <div class="kacheln">
       <div class="kachel"><div class="wert">${dauerText(u.gesamtdauer)}</div><div class="titel">geschätzte Laufzeit (min)</div></div>
@@ -916,6 +1026,7 @@ async function uebersichtZeichnen() {
         <td>${s.roh || '<span class="warnung">–</span>'}</td><td>${s.bearbeitet || "–"}</td><td>${s.raster || "–"}</td>
         <td>${s.fehlend ? `<span class="warnung">⚠ ${s.fehlend} Datei(en) fehlen</span>` : ""}</td></tr>`).join("")}
       </tbody></table></div>`).join("")}`;
+  if (still) el.scrollTop = oben;
 }
 $("#ansicht-uebersicht").addEventListener("click", (e) => {
   if (e.target.id === "ueb-schnitt") return schnittDialog();
@@ -957,7 +1068,7 @@ async function scanZeichnen() {
     const d = await api("GET", "/api/szene/" + encodeURIComponent(sid));
     d.clips.push({ id: neueId(), pfad: n.pfad, art, version: art === "bearbeitet" ? Number($(".version", box).value) || 1 : null, kommentare: [] });
     d.clips.forEach((c) => Object.keys(c).filter((k) => k.startsWith("_")).forEach((k) => delete c[k]));
-    try { await api("PUT", "/api/szene/" + encodeURIComponent(sid), d); }
+    try { await szeneNebenbeiSpeichern(d); }
     catch (e) { return toast(e.message, true); }
     if (S.daten && S.daten.id === sid) S.daten = null;
     box.remove();
@@ -967,7 +1078,9 @@ async function scanZeichnen() {
 
 function einstellungenZeichnen() {
   const el = $("#ansicht-einstellungen");
-  const k = S.konfig;
+  const k = S.konfig, stand = { konfig: k, version: S.projektVersion };
+  delete el.dataset.geaendert;
+  el.oninput = () => { el.dataset.geaendert = "1"; };
   const sp = JSON.parse(JSON.stringify(k.quellraster || []));
   const rechte = new Set(k.rechteliste_spalten || []);
   const bed = new Set(k.rechteliste_bedingung || []);
@@ -1016,6 +1129,7 @@ function einstellungenZeichnen() {
   el.onclick = async (e) => {
     const b = e.target.closest("button");
     if (!b) return;
+    if (b.id !== "e-speichern") el.dataset.geaendert = "1";
     if (b.id === "spalte-neu") { lesenAusForm(); sp.push({ id: "spalte" + (sp.length + 1), name: "Neue Spalte", typ: "text" }); zeichne(); }
     else if (b.dataset.weg) {
       lesenAusForm();
@@ -1037,9 +1151,14 @@ function einstellungenZeichnen() {
         rechteliste_spalten: ids.filter((i) => rechte.has(i)),
         rechteliste_bedingung: ids.filter((i) => bed.has(i)),
       };
-      try { await api("PUT", "/api/projekt", neu); } catch (err) { return toast(err.message, true); }
-      S.konfig = (await api("GET", "/api/projekt")).konfig;
+      try { await konfigSpeichern(neu, stand); } catch (err) { return toast(err.message, true); }
+      const p = await api("GET", "/api/projekt");
+      S.konfig = p.konfig;
+      S.projektVersion = p.version;
       $("#projekttitel").textContent = "· " + S.konfig.titel;
+      const oben = el.scrollTop;
+      einstellungenZeichnen();
+      el.scrollTop = oben;
       toast("Einstellungen gespeichert.");
     }
   };
@@ -1094,8 +1213,12 @@ async function schnittDialog() {
 window.SP = {
   ansicht: (n) => zeigeAnsicht(n),
   modus: (m) => modusSetzen(m || (S.modus === "edit" ? "lesen" : "edit")),
-  speichern: async () => { await kapitelSpeichern(); await szeneSpeichern(); },
-  istUngespeichert: () => (S.akt && editor.value !== S.gespeicherterText) || !!szeneSpeicherTimer,
+  speichern: async () => { await kapitelVerlassen(); await szeneVerlassen(true); },  // ohne Nachfrage, z. B. beim Schließen
+  vonHand: vonHandSpeichern,
+  istUngespeichert: () => kapitelOffen() || szeneOffen || (L.an && L.lage.ueberschneidungen.length > 0),
+  rueckgaengig: (wiederholen) => rueckgaengig(wiederholen),
+  live: () => liveDialog(),
+  liveSetzen: (an) => liveSetzen({ an }),
   neueSzene: () => { zeigeAnsicht("skript"); $("#szene-einfuegen").click(); },
   neuesKapitel: () => { zeigeAnsicht("skript"); $("#neues-kapitel").click(); },
   schnittExport: () => schnittDialog(),

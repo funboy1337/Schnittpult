@@ -26,9 +26,11 @@
         <a href="#" id="schnitt-export-link">🎬 Export ins Schnittprogramm (EDL / Kdenlive / DaVinci) …</a>
       </div>
     </details>
+    <button id="livestatus" class="livestatus" title="Live-Abgleich"></button>
     <span id="speicherstatus" class="speicherstatus"></span>
   </div>
 </header>
+<div id="leisten"></div>
 
 <main id="ansicht-skript" class="ansicht skript-ansicht">
   <aside id="seitenleiste">
@@ -69,6 +71,7 @@
 <dialog id="dialog"><form method="dialog" id="dialog-inhalt"></form></dialog>
 <div id="toast" hidden></div>
 
+<script src="/static/live.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

@@ -100,7 +100,7 @@ def zeitleiste(P, umfang="film", quelle="fallback", fps=25) -> dict:
             raise ValueError("Kapitel nicht gefunden")
     eintraege, pos = [], 0
     for kap in kapitel:
-        text = plattform.text_lesen(P.skript / kap["datei"])
+        text = P.lesen(P.skript / kap["datei"])
         erste = True
         for s in P.szenen_parsen(text):
             d = daten.get(s["id"], {"clips": [], "raster": [], "notiz": ""})
