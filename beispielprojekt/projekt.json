@@ -1,0 +1,131 @@
+{
+  "titel": "Wie ein Brot entsteht (Beispielprojekt)",
+  "woerter_pro_minute": 130,
+  "status": [
+    {
+      "id": "geplant",
+      "name": "geplant",
+      "farbe": "#8a8f98"
+    },
+    {
+      "id": "gedreht",
+      "name": "gedreht",
+      "farbe": "#d9a400"
+    },
+    {
+      "id": "rohschnitt",
+      "name": "Rohschnitt",
+      "farbe": "#e07b28"
+    },
+    {
+      "id": "feinschnitt",
+      "name": "Feinschnitt",
+      "farbe": "#3d7fd9"
+    },
+    {
+      "id": "fertig",
+      "name": "fertig",
+      "farbe": "#2e9d57"
+    }
+  ],
+  "materialordner": [
+    "material"
+  ],
+  "quellraster": [
+    {
+      "id": "effekte",
+      "name": "Effekte / Filter",
+      "typ": "text"
+    },
+    {
+      "id": "musik",
+      "name": "Ton: Musik",
+      "typ": "text"
+    },
+    {
+      "id": "atmo",
+      "name": "Ton: Atmo",
+      "typ": "text"
+    },
+    {
+      "id": "off",
+      "name": "Ton: Off-Kommentar",
+      "typ": "text"
+    },
+    {
+      "id": "unterton",
+      "name": "Ton: unterlegte Töne",
+      "typ": "text"
+    },
+    {
+      "id": "grafik",
+      "name": "Grafiken / Einblendungen",
+      "typ": "text"
+    },
+    {
+      "id": "fremdmaterial",
+      "name": "Fremdmaterial",
+      "typ": "text"
+    },
+    {
+      "id": "quelle",
+      "name": "Quelle",
+      "typ": "text"
+    },
+    {
+      "id": "lizenz",
+      "name": "Rechte / Lizenz",
+      "typ": "auswahl",
+      "optionen": [
+        "ungeklärt",
+        "angefragt",
+        "geklärt",
+        "gemeinfrei",
+        "CC-Lizenz",
+        "eigenes Material"
+      ],
+      "ampel": {
+        "rot": [
+          "ungeklärt"
+        ],
+        "gruen": [
+          "geklärt",
+          "gemeinfrei",
+          "CC-Lizenz",
+          "eigenes Material"
+        ]
+      }
+    },
+    {
+      "id": "stilmittel",
+      "name": "Stilmittel",
+      "typ": "vorschlag",
+      "optionen": [
+        "Detailaufnahme",
+        "Kontrastschnitt",
+        "Freeze-Frame",
+        "Zeitlupe",
+        "Zeitraffer",
+        "Jump Cut",
+        "Match Cut",
+        "Parallelmontage"
+      ]
+    },
+    {
+      "id": "notizen",
+      "name": "Notizen",
+      "typ": "text"
+    }
+  ],
+  "rechteliste_spalten": [
+    "musik",
+    "fremdmaterial",
+    "quelle",
+    "lizenz",
+    "notizen"
+  ],
+  "rechteliste_bedingung": [
+    "fremdmaterial",
+    "quelle"
+  ]
+}

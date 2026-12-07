@@ -1,0 +1,15 @@
+{
+  "status": "gedreht",
+  "notiz": "",
+  "clips": [
+    {
+      "id": "c06a",
+      "pfad": "material/roh/tag2/S06_ofen.mp4",
+      "art": "roh",
+      "version": null,
+      "kommentare": [],
+      "ein": 7.16
+    }
+  ],
+  "raster": []
+}

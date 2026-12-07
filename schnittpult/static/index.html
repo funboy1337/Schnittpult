@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schnittpult</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header id="kopf">
+  <div class="marke"><span class="logo">✂</span> <b>Schnittpult</b> <span id="projekttitel"></span></div>
+  <nav class="tabs">
+    <button data-ansicht="skript" class="aktiv">Skript</button>
+    <button data-ansicht="uebersicht">Übersicht</button>
+    <button data-ansicht="scan">Material scannen</button>
+    <button data-ansicht="einstellungen">Quellraster &amp; Projekt</button>
+  </nav>
+  <div class="rechts">
+    <details class="menue" id="exportmenue">
+      <summary>Export ▾</summary>
+      <div class="menue-liste">
+        <a href="/export/quellen.csv?nur=rechte" download>Rechteliste (CSV, nur Fremdmaterial)</a>
+        <a href="/export/quellen.csv" download>Quellraster komplett (CSV)</a>
+        <a href="/export/skript.html" target="_blank">Skript als Druckansicht (→ PDF)</a>
+        <a href="/export/skript.md" download>Skript als eine Markdown-Datei</a>
+        <a href="#" id="schnitt-export-link">🎬 Export ins Schnittprogramm (EDL / Kdenlive / DaVinci) …</a>
+      </div>
+    </details>
+    <span id="speicherstatus" class="speicherstatus"></span>
+  </div>
+</header>
+
+<main id="ansicht-skript" class="ansicht skript-ansicht">
+  <aside id="seitenleiste">
+    <div class="leiste-titel">Kapitel</div>
+    <ul id="kapitelliste"></ul>
+    <button id="neues-kapitel" class="klein">+ Kapitel</button>
+    <div class="leiste-titel">Szenen in diesem Kapitel</div>
+    <ul id="szenenliste"></ul>
+  </aside>
+
+  <section id="links">
+    <div class="werkzeugleiste">
+      <div class="umschalter" role="group">
+        <button id="modus-edit" class="aktiv" title="Skript bearbeiten">✎ Bearbeiten</button>
+        <button id="modus-lesen" title="Lesansicht">👁 Lesen</button>
+      </div>
+      <button id="szene-einfuegen" title="Neue Szene an der Cursorposition einfügen">+ Szene</button>
+      <span class="hinweis" id="kapitelinfo"></span>
+    </div>
+    <div id="editor-rahmen">
+      <div id="hintergrund" aria-hidden="true"></div>
+      <textarea id="editor" spellcheck="true" lang="de"></textarea>
+    </div>
+    <article id="lesen" class="lesen" hidden></article>
+  </section>
+
+  <div id="trenner" title="Ziehen, um die Breite zu ändern"></div>
+
+  <section id="rechts">
+    <div id="szenenpanel"><div class="leer">Setze den Cursor in eine Szene – hier erscheint ihr Material.</div></div>
+  </section>
+</main>
+
+<main id="ansicht-uebersicht" class="ansicht seite" hidden></main>
+<main id="ansicht-scan" class="ansicht seite" hidden></main>
+<main id="ansicht-einstellungen" class="ansicht seite" hidden></main>
+
+<dialog id="dialog"><form method="dialog" id="dialog-inhalt"></form></dialog>
+<div id="toast" hidden></div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

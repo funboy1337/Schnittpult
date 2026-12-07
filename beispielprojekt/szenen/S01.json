@@ -1,0 +1,81 @@
+{
+  "status": "feinschnitt",
+  "notiz": "Zweiter Versuch ist gleichmäßiger beleuchtet. Reihenfolge der Schüsseln wie im Off-Text.",
+  "clips": [
+    {
+      "id": "c01a",
+      "pfad": "material/roh/tag1/S01_zutaten_take1.mp4",
+      "art": "roh",
+      "version": null,
+      "kommentare": [
+        {
+          "t": 3.2,
+          "text": "Schärfe sitzt hier noch nicht"
+        },
+        {
+          "t": 7,
+          "text": "Hand kommt ins Bild, gute Stelle zum Schneiden"
+        }
+      ],
+      "ein": 1.5,
+      "aus": 9
+    },
+    {
+      "id": "c01b",
+      "pfad": "material/roh/tag1/S01_zutaten_take2.mp4",
+      "art": "roh",
+      "version": null,
+      "kommentare": []
+    },
+    {
+      "id": "c01c",
+      "pfad": "material/bearbeitet/S01_zutaten_v1.mp4",
+      "art": "bearbeitet",
+      "version": 1,
+      "kommentare": [
+        {
+          "t": 4,
+          "text": "Musik etwas leiser"
+        }
+      ]
+    },
+    {
+      "id": "c01d",
+      "pfad": "material/bearbeitet/S01_zutaten_v2.mp4",
+      "art": "bearbeitet",
+      "version": 2,
+      "kommentare": [
+        {
+          "t": 6.5,
+          "text": "Hier die Beschriftung einblenden"
+        }
+      ]
+    }
+  ],
+  "raster": [
+    {
+      "id": "r01a",
+      "clip": "c01d",
+      "werte": {
+        "effekte": "leichte Farbkorrektur, Standbild bei 0:06",
+        "musik": "ruhige Klaviermusik (Platzhalter)",
+        "atmo": "Küche, leise",
+        "off": "Sprecher 1",
+        "fremdmaterial": "Musik: Klavierstück",
+        "quelle": "noch offen, Musikarchiv durchsuchen",
+        "lizenz": "ungeklärt",
+        "stilmittel": "Freeze-Frame",
+        "notizen": "Lautstärke unter dem Off absenken"
+      }
+    },
+    {
+      "id": "r01b",
+      "clip": "c01d",
+      "werte": {
+        "grafik": "Beschriftung der vier Zutaten",
+        "lizenz": "eigenes Material",
+        "stilmittel": "Detailaufnahme"
+      }
+    }
+  ]
+}

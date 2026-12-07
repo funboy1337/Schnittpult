@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Startprogramm für das Schnittpult (Desktop-App).
+HIER="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+fehlt() {
+  local text="$1"
+  if command -v kdialog >/dev/null; then kdialog --title "Schnittpult" --error "$text"
+  elif command -v zenity >/dev/null; then zenity --error --title="Schnittpult" --text="$text"
+  elif command -v notify-send >/dev/null; then notify-send "Schnittpult" "$text"
+  fi
+  echo "$text" >&2
+  exit 1
+}
+command -v python3 >/dev/null || fehlt "Python 3 fehlt. Bitte installieren:  sudo pacman -S python"
+python3 -c "import PySide6.QtWebEngineWidgets" 2>/dev/null || fehlt "Für das Schnittpult fehlt Qt WebEngine für Python. Bitte einmal im Terminal ausführen:
+
+sudo pacman -S pyside6 qt6-webengine ffmpeg"
+exec python3 "$HIER/app.py" "$@"

@@ -1,1 +1,272 @@
-# Schnittpult
+# Schnittpult – Skript und Material nebeneinander
+
+Ein kleines Werkzeug für Filmprojekte. Links steht das Skript, rechts das Material zu der Szene, in der gerade der Cursor steht – so ähnlich wie ein Markdown-Editor mit Vorschau.
+
+Alles liegt als normale Dateien in einem Ordner. Den Ordner kann man über Git, Nextcloud, Syncthing oder einen USB-Stick teilen. **Videos werden nie kopiert**, sondern nur über ihren Pfad verknüpft.
+
+---
+
+## 1. Installieren und Starten
+
+Das Schnittpult ist ein **eigenes Programm mit eigenem Fenster**, wie andere Programme auch. Es braucht keinen Browser und kein Terminal.
+
+Es läuft unter **Linux** (CachyOS/Arch) und **Windows 10/11**. Projektordner lassen sich zwischen beiden austauschen.
+
+### Linux: einmalig einrichten
+
+1. **Fehlende Bausteine installieren.** Dafür einmal ein Terminal öffnen (Konsole), diese Zeile einfügen und Enter drücken. Danach nach dem Passwort fragen lassen:
+
+   ```bash
+   sudo pacman -S --needed python pyside6 qt6-webengine ffmpeg
+   ```
+
+   Fehlt davon etwas, zeigt das Schnittpult beim Start ein Fenster mit genau dieser Zeile.
+2. **Installieren:** Im Dateimanager (Dolphin) den heruntergeladenen Ordner `Schnittpult` öffnen, auf `installieren.sh` rechtsklicken und **„Ausführen“** wählen. Falls Dolphin fragt, „Ausführen“ bestätigen. Nach ein paar Sekunden erscheint die Meldung „Schnittpult ist installiert“.
+
+Danach steht **Schnittpult** im Anwendungsmenü unter *Multimedia* bzw. bei der Suche nach „Schnittpult“, mit eigenem Symbol (Filmklappe). Man kann es wie jedes Programm an die Taskleiste anheften.
+
+- Installiert wird nur für den eigenen Benutzer, nach `~/.local/share/schnittpult/`. Es braucht dafür keine Administratorrechte.
+- **Entfernen:** `~/.local/share/schnittpult/programm/deinstallieren.sh` ausführen, genauso per Rechtsklick → Ausführen. Die Projektordner bleiben dabei unangetastet.
+- **Weitergeben:** `bash werkzeuge/build.sh` erzeugt `dist/Schnittpult-1.2.0-linux.tar.gz`. Die Datei entpacken und darin `installieren.sh` ausführen. Ein AppImage gibt es bisher nicht, siehe Abschnitt 7.
+
+### Windows: installieren
+
+Python, ffmpeg oder ein Terminal braucht man hier nicht, alles Nötige ist im Installer enthalten.
+
+1. Auf der [Release-Seite](https://github.com/funboy1337/Schnittpult/releases/latest) die Datei `Schnittpult-…-windows-setup.exe` herunterladen und doppelklicken.
+2. Windows zeigt wahrscheinlich **„Der Computer wurde durch Windows geschützt“** (SmartScreen). Das liegt daran, dass das Programm nicht kostenpflichtig signiert ist. Nur wenn die Datei wirklich von dieser Release-Seite stammt: **„Weitere Informationen“ → „Trotzdem ausführen“**. Auch der Browser kann beim Herunterladen nachfragen; dort „Beibehalten“ wählen.
+3. Dem Installer folgen. Er braucht keine Administratorrechte.
+
+Danach steht **Schnittpult** im Startmenü.
+
+- **Aktualisieren:** geht von selbst, siehe „Updates“.
+- **Entfernen:** *Einstellungen → Apps → Installierte Apps* (Windows 10: *Apps & Features*) → Schnittpult → **Deinstallieren**. Projekte und Videos bleiben unangetastet. Übrig bleiben auch die Einstellungen in `%APPDATA%\Schnittpult` und `%LOCALAPPDATA%\Schnittpult`; diese Ordner kann man löschen.
+- **Videos brauchen beim ersten Abspielen evtl. einen Moment:** Kann das Programmfenster MP4-Videos nicht direkt abspielen, erzeugt das Schnittpult eine kleine Vorschaufassung im Ordner `.cache` des Projekts und zeigt den Fortschritt an. Das Original wird nie verändert, und der Export verweist immer auf das Original.
+- Die Lizenzen der mitgelieferten Programme (ffmpeg, Qt, Python) stehen in `LIZENZEN.txt` im Programmordner `%LOCALAPPDATA%\Programs\Schnittpult`.
+
+### Starten
+
+- Über das Anwendungsmenü bzw. Startmenü → **Schnittpult**.
+- Beim ersten Start fragt ein Willkommensfenster: *Projekt öffnen …*, *Neues Projekt …* oder *Beispielprojekt*. Das Beispielprojekt wird dafür nach `Dokumente/Schnittpult-Beispiel` kopiert, dort kann man gefahrlos ausprobieren.
+- Danach öffnet das Schnittpult immer das zuletzt benutzte Projekt.
+- Andere Projekte öffnet man über **Datei → Projekt öffnen…** (Strg+O) oder **Datei → Zuletzt geöffnet**.
+
+Ein Projekt ist einfach ein Ordner mit `projekt.json`, `skript/` und `szenen/`. „Neues Projekt…“ legt diesen Ordner an.
+
+### Updates
+
+Das installierte Schnittpult sucht beim Start und danach alle vier Stunden im Hintergrund nach einer neuen Version und lädt sie. Oben rechts erscheint dann **„Version … ist bereit – Jetzt neu starten“**.
+
+- Ein Klick darauf speichert alles, installiert und öffnet das Schnittpult wieder. Ohne Klick wird beim nächsten Beenden installiert. Mitten in der Arbeit startet nichts neu.
+- Projekte, Videos und Einstellungen fasst ein Update nicht an. Klappt es nicht, bleibt die alte Version in Betrieb. Nur wenn der Rechner genau während der Installation ausgeht, muss man den Installer eventuell noch einmal von Hand ausführen.
+- Unter **Hilfe** stehen die aktuelle Version, *Nach Updates suchen …* und der Schalter *Updates automatisch installieren*.
+- Ohne Internet läuft alles normal weiter. Abgefragt wird nur GitHub, ohne Anmeldung.
+
+### Menüs und Tastenkürzel
+
+| Menü | Wichtigste Einträge |
+|---|---|
+| **Datei** | Neues Projekt, Projekt öffnen… (Strg+O), Zuletzt geöffnet, Neues Kapitel (Strg+Umschalt+K), Speichern (Strg+S), Projektordner im Dateimanager zeigen, Materialordner hinzufügen…, Beenden (Strg+Q) |
+| **Bearbeiten** | Rückgängig/Wiederholen, Ausschneiden/Kopieren/Einfügen, Neue Szene an der Cursorposition (Strg+Umschalt+N), Quellraster & Projekt (Strg+,) |
+| **Ansicht** | Skript (Strg+1), Übersicht (Strg+2), Material scannen (Strg+3), Quellraster & Projekt (Strg+4), Bearbeiten ↔ Lesen (Strg+E), Zoom (Strg+Plus/Minus/0), Vollbild (F11) |
+| **Export** | Export ins Schnittprogramm… (Strg+Umschalt+E), Rechteliste (CSV), Quellraster komplett (CSV), Skript als PDF… (Strg+P), Skript als Markdown… |
+
+Bei jedem Export fragt ein normales Speichern-Fenster nach dem Ziel. Beim Schließen wird ungespeicherter Text automatisch gesichert.
+
+### Notlösung: im Browser (Linux)
+
+Falls die Desktop-Bausteine fehlen, läuft dasselbe Schnittpult auch im Browser: im Terminal `./start.sh` im Ordner `Schnittpult` ausführen und **http://localhost:8765** öffnen. Beenden mit Strg+C. Weitere Optionen: `./start.sh /pfad/zum/projekt`, `--port 8766`, `--kein-browser`.
+
+Die Testclips im Beispielprojekt sind schon da. Neu erzeugen lassen sie sich mit `bash werkzeuge/testclips.sh` (braucht ffmpeg).
+
+---
+
+## 2. Bedienung in Kürze
+
+- **Kapitel** stehen links in der Seitenleiste. Mit „+ Kapitel“ legt man ein neues an.
+- **✎ Bearbeiten / 👁 Lesen** schaltet zwischen Editor und lesbarer Ansicht um. Gespeichert wird automatisch etwa 1,5 Sekunden nach dem letzten Tastendruck, sofort mit **Strg+S**. Oben rechts steht „✓ gespeichert“ oder „● ungespeichert“.
+- **Rechte Seite:** Sie zeigt immer die Szene, in der der Cursor steht. Beim Scrollen wechselt sie zu der Szene, die gerade im oberen Drittel zu sehen ist.
+  - **Status:** ein Klick auf geplant → gedreht → Rohschnitt → Feinschnitt → fertig. Die Farbe erscheint auch im Skript.
+  - **Bearbeitetes Material** (blau, mit Version v1, v2 …) und **Rohmaterial** (gelb) stehen getrennt. Ein Klick auf die Umschaltung im Clip ordnet ihn neu ein.
+  - **Ein Klick aufs Vorschaubild** öffnet den Player. Spulen funktioniert normal.
+  - **In/Out:** „⇤ jetzt“ bzw. „jetzt ⇥“ übernimmt die aktuelle Abspielposition. „▶ In–Out“ spielt genau diesen Ausschnitt ab.
+  - **Kommentare** werden mit der aktuellen Abspielposition gespeichert. Ein Klick auf den Timecode springt zu dieser Stelle.
+  - **✕ am Clip** entfernt nur die Verknüpfung. Die Videodatei bleibt erhalten.
+  - **Quellraster:** „+ Zeile“ legt eine Tabellenzeile an, z. B. für eine Musik, ein Archivbild oder einen Effekt. In der ersten Spalte wählt man den Clip, zu dem die Zeile gehört.
+- **Übersicht:** Laufzeit, Fortschritt pro Kapitel, Szenen ohne Material, fehlende Dateien und doppelte Szenen-IDs. Ein Klick auf eine Zeile springt zur Szene.
+- **Material scannen:** Zeigt alle Video-, Audio- und Bilddateien, die noch keiner Szene zugeordnet sind. Dort wählt man Szene, Roh/Bearbeitet und Version und klickt „Zuordnen“. Dasselbe geht direkt an der Szene über „+ Clip zuordnen“.
+- **Export-Menü:**
+  - *Rechteliste (CSV):* nur die Quellraster-Zeilen mit Fremdmaterial bzw. Quelle. Gedacht für Rechteklärung und Abspann.
+  - *Quellraster komplett (CSV)*.
+  - *Skript als PDF:* direkt als PDF-Datei. Im Browser-Modus heißt der Eintrag „Druckansicht“; dort mit Strg+P als PDF speichern.
+  - *Skript als eine Markdown-Datei*.
+  - *Export ins Schnittprogramm:* siehe Abschnitt 6.
+
+  Die CSV-Dateien nutzen Semikolons und UTF-8 und lassen sich so direkt in LibreOffice Calc oder Excel öffnen.
+
+---
+
+## 3. Skript-Syntax
+
+Ein Kapitel ist eine normale Markdown-Datei in `projekt/skript/`. Sortiert wird nach Dateiname, deshalb beginnen die Namen mit `01-`, `02-` usw. Die erste Zeile mit `# ` ist der Kapiteltitel.
+
+Eine **Szene** steht zwischen zwei Zeilen mit `:::`:
+
+```markdown
+::: szene S03 "Was die Hefe macht"
+BILD: Einfache Grafik: Hefezellen, daneben steigen kleine Gasblasen auf.
+OFF: Hefe ernährt sich von der Stärke im Mehl. Dabei entsteht Gas, das den Teig lockert.
+TON: Leises Blubbern.
+:::
+```
+
+- `S03` ist die **Szenen-ID**. Sie muss im ganzen Projekt eindeutig sein und darf Buchstaben, Ziffern, `-` und `_` enthalten. Über die ID hängt das Material an der Szene. **Wer die ID umbenennt, verliert die Verknüpfung**; die Übersicht meldet das dann als „Szenen-Daten ohne Szene“. Um die Verknüpfung zu retten, die Datei `szenen/ALTE-ID.json` passend umbenennen.
+- Der Titel in Anführungszeichen ist optional.
+- **Laufzeit:** Wenn in der Szene Zeilen mit `OFF:`, `O-TON:`, `SPRECHER:` oder `INTERVIEW:` vorkommen, zählen nur deren Wörter, sonst alle. Daraus wird bei 130 Wörtern pro Minute die Dauer geschätzt; das Tempo lässt sich einstellen. Mit einer festen Angabe gilt diese stattdessen:
+  `::: szene S03 "Was die Hefe macht" dauer=0:40` (auch `dauer=40s` oder `dauer=1.5min`).
+- `BILD:`, `TON:` usw. sind nur eine Konvention. Man kann schreiben, was man will.
+- Sonst gilt normales Markdown: `**fett**`, `*kursiv*`, `> Zitat`, Listen mit `-`, `---` als Trennlinie.
+- Der Knopf **+ Szene** fügt eine neue Szene mit der nächsten freien Nummer ein.
+
+---
+
+## 4. Ordnerkonvention
+
+```
+Schnittpult/
+├── start.sh                ← Starten
+├── schnittpult/            ← das Programm (nicht anfassen)
+├── beispielprojekt/        ← zum Ausprobieren, mit künstlichen Testclips
+├── werkzeuge/, tests/      ← Bauen und Prüfen des Programms
+└── projekt/                ← dein Film (selbst anlegen, darf auch woanders liegen)
+    ├── projekt.json        ← Titel, Status-Farben, Quellraster-Spalten
+    ├── skript/             ← Kapitel als Markdown
+    │   ├── 01-zutaten.md
+    │   └── …
+    ├── szenen/             ← pro Szene eine JSON-Datei (Status, Clips, Quellraster)
+    │   ├── S01.json
+    │   └── …
+    ├── material/
+    │   ├── roh/            ← Kameradateien, gern nach Drehtag: roh/tag1/…
+    │   ├── bearbeitet/     ← Exporte aus dem Schnittprogramm: S01_zutaten_v2.mp4
+    │   └── fremd/          ← Musik, Archivbilder, fremde Clips
+    └── .cache/             ← Vorschaubilder und Vorschauvideos (kann gelöscht werden)
+```
+
+**Tipps zu Dateinamen.** „Material scannen“ wertet die Namen aus und macht passende Vorschläge:
+
+- Dateien in einem Ordner namens `bearbeitet` werden als *bearbeitet* vorgeschlagen.
+- `…_v2.mp4` wird als Version 2 erkannt.
+- `S03_irgendwas.mp4` schlägt Szene S03 vor.
+
+**Großes Rohmaterial liegt woanders?** Unter *Quellraster & Projekt → Materialordner* kann man weitere Ordner eintragen, z. B. `../../Rohmaterial` oder `/pfad/zur/Festplatte/Rohmaterial`. Pfade werden relativ zum Projektordner gespeichert. Wenn alle die Festplatte am gleichen relativen Ort haben, funktioniert es bei allen. Unter Windows gilt das nur auf demselben Laufwerk: Liegt das Material auf einem anderen (z. B. `E:`), wird der volle Pfad gespeichert, und auf anderen Rechnern wird es nicht gefunden. Fehlt eine Datei, zeigt der Clip „⚠ Datei nicht gefunden“.
+
+**Git:** Das Repo enthält nur das Programm und das Beispielprojekt. `projekt/` und Videodateien stehen in `.gitignore` und werden nicht hochgeladen. Den Film selbst teilt man separat, z. B. per Cloud-Ordner, Festplatte oder in einem eigenen privaten Repo.
+
+**Gleichzeitig arbeiten:** Wenn jemand anderes dieselbe Kapitel- oder Szenen-Datei geändert hat, während man selbst daran arbeitet, warnt das Schnittpult und fragt, welche Fassung gelten soll. Es überschreibt also nichts stillschweigend. Am besten teilt man trotzdem auf, wer welches Kapitel bearbeitet.
+
+---
+
+## 5. Quellraster anpassen
+
+Am einfachsten im Reiter **Quellraster & Projekt**:
+
+- Spalten anlegen, umbenennen, sortieren (↑↓), löschen.
+- **Typ**:
+  - *Text*: freies Feld.
+  - *Auswahl*: feste Liste, z. B. Lizenzstatus; Optionen mit Komma trennen.
+  - *Vorschlag*: freies Feld mit Vorschlagsliste, z. B. Stilmittel.
+- **In Rechteliste**: Die Spalte kommt in den CSV-Export „Rechteliste“.
+- **Bedingung**: Eine Zeile landet nur dann in der Rechteliste, wenn mindestens eines dieser Felder ausgefüllt ist (vorgegeben: Fremdmaterial oder Quelle).
+- Die **ID** einer Spalte verbindet sie mit den gespeicherten Werten. Sie sollte deshalb nicht mehr geändert werden, sobald etwas eingetragen ist. Eine gelöschte Spalte verschwindet nur aus der Anzeige; die Werte bleiben in den Dateien.
+
+Wer lieber direkt in `projekt/projekt.json` editiert: Jede Spalte sieht so aus:
+
+```json
+{"id": "lizenz", "name": "Rechte / Lizenz", "typ": "auswahl",
+ "optionen": ["ungeklärt", "angefragt", "geklärt", "gemeinfrei", "CC-Lizenz", "eigenes Material"],
+ "ampel": {"rot": ["ungeklärt"], "gruen": ["geklärt", "gemeinfrei", "CC-Lizenz", "eigenes Material"]}}
+```
+
+`ampel` färbt die Auswahl rot bzw. grün und lässt sich nur in der Datei einstellen. Auch die Status-Stufen und ihre Farben (`status`) stehen dort. Nach Änderungen an der Datei die Seite neu laden.
+
+---
+
+## 6. Export ins Schnittprogramm
+
+**Export → Export ins Schnittprogramm…** (Strg+Umschalt+E) baut aus dem Skript eine Rohfassung der Timeline, die man im Schnittprogramm weiterbearbeitet. Ein Knopf dafür steht auch in der Übersicht.
+
+**So entsteht die Timeline:**
+
+- Die Szenen stehen in der Reihenfolge des Skripts, also Kapitel für Kapitel.
+- Pro Szene kommt **ein** Clip hinein: die neueste bearbeitete Version (v2 vor v1). Gibt es keine, wird das Rohmaterial genommen.
+- Sind In/Out gesetzt, wird nur dieser Ausschnitt verwendet, sonst der ganze Clip.
+- **Szenen ohne Material** werden zur Lücke mit der geplanten Länge und einem roten Marker „FEHLT: S07 …“. So sieht man im Schnitt sofort, was noch gedreht werden muss.
+- Jede Szene bekommt einen Marker mit ID und Titel. Die Szenennotiz und die Notizen aus dem Quellraster (z. B. „Musik GEMA-frei?“) stehen im Markerkommentar. Kapitelanfänge sind als Kapitelmarker gesetzt.
+- Hat eine Kamera einen Timecode in die Datei geschrieben, wird er übernommen.
+
+**Optionen im Dialog:**
+
+- *Umfang:* ganzer Film oder ein Kapitel.
+- *Material:* nur Bearbeitetes, Bearbeitetes mit Rohmaterial als Ersatz (Standard) oder nur Rohmaterial.
+- *Bildrate:* 24, 25 (Standard), 30, 50 oder 60 fps.
+- *Format*, siehe Tabelle.
+
+Unten im Dialog zeigt eine Vorschau, welcher Clip pro Szene genommen wird.
+
+| Format | Datei | Wofür | Öffnen |
+|---|---|---|---|
+| **Kdenlive-Projekt** | `.kdenlive` | Kdenlive (Linux, ab Version 23.04) | Datei direkt in Kdenlive öffnen (Datei → Öffnen oder Doppelklick). Enthält eine Video- und eine Tonspur, Marker und Kapitel-Hilfslinien. |
+| **FCPXML 1.9** | `.fcpxml` | DaVinci Resolve, Final Cut Pro | Resolve: *Datei → Importieren → Timeline…*, die Medien werden über die Pfade gefunden. |
+| **EDL (CMX3600)** | `.edl` | fast jedes Schnittprogramm | Klassische Schnittliste. Sie kennt nur Dateinamen („Reels“); beim Import den Ordner mit dem Material angeben. Szeneninfos stehen als Kommentare darin. |
+
+Hinweise:
+
+- **Die Dateien enthalten absolute Pfade zu den Videos auf diesem Rechner.** Auf einem anderen Rechner den Export dort neu machen, oder im Schnittprogramm „Medien neu verknüpfen“.
+- Eine EDL hat nur ein Bild- und ein Tonformat. Ton- oder Bilddateien ohne Bild bzw. Ton landen trotzdem als Ereignis darin.
+- **Getestet:**
+  - *Kdenlive-Projekt:* in **Kdenlive 26.08** wirklich geöffnet. Clips, rote „FEHLT“-Platzhalter, Szenenmarker und Kapitel-Hilfslinien erscheinen richtig. Kdenlive hat es auch gerendert: Länge auf den Frame genau, In-Punkte stimmen.
+  - *EDL und FCPXML:* nur formal geprüft (Aufbau, Zeiten, Pfade). Kdenlive kann diese Formate nicht direkt öffnen, und in DaVinci Resolve wurde noch nicht getestet.
+
+---
+
+## 7. Wenn etwas nicht geht
+
+| Problem | Lösung |
+|---|---|
+| Schnittpult startet nicht oder meldet „… fehlt Qt WebEngine …“ | Die Zeile aus Abschnitt 1 (`sudo pacman -S --needed python pyside6 qt6-webengine ffmpeg`) ausführen. |
+| Schnittpult fehlt im Anwendungsmenü | `installieren.sh` noch einmal ausführen. Hilft das nicht, einmal ab- und wieder anmelden. |
+| Fenster bleibt leer oder hängt | **Ansicht → Neu laden** (F5). Notfalls das Programm schließen und neu starten; gespeichert ist alles auf der Platte. |
+| Kein AppImage | Ist bewusst noch nicht dabei: Die eingebaute Browser-Engine (Qt WebEngine) würde das Paket auf ca. 300 MB aufblähen. Die Installation über `installieren.sh` ersetzt es. |
+| „Port 8765 ist belegt“ (nur Browser-Modus) | Das Schnittpult läuft schon in einem anderen Terminal, oder mit `--port 8766` starten. |
+| Video zeigt nur Ton oder ist schwarz | Der Browser kann den Codec nicht abspielen, z. B. ProRes, HEVC oder manche `.MTS`-Dateien. Dann eine kleine Vorschaudatei (Proxy) erzeugen und *die* zuordnen: `ffmpeg -i ORIGINAL.MOV -vf scale=1280:-2 -c:v libx264 -crf 26 -c:a aac material/roh/…/NAME_proxy.mp4` |
+| Windows: „… in einem anderen Programm geöffnet“ beim Speichern oder Exportieren | Die Datei ist z. B. in Excel offen. Dort schließen und noch einmal versuchen. |
+| Keine Vorschaubilder (Linux) | ffmpeg ist nicht installiert (siehe oben). Abspielen geht trotzdem. |
+| Szene rechts zeigt kein Material | Prüfen, ob die ID im Skript genau stimmt (Groß-/Kleinschreibung). |
+
+---
+
+## 8. Für Entwickler: Bauen und Veröffentlichen
+
+Linux und Windows nutzen denselben Code. Alle Unterschiede stehen in `schnittpult/plattform.py`.
+
+- **Tests:** `python3 -m unittest discover -s tests`
+- **Selbsttest im echten Fenster:** `python3 werkzeuge/selbsttest.py selbsttest` (arbeitet auf einer Kopie des Beispielprojekts). Mit `SCHNITTPULT_PROXY=1` davor wird der Weg über Vorschauvideos erzwungen.
+- **GitHub:** Repo ist <https://github.com/funboy1337/Schnittpult>. `.github/workflows/bauen.yml` testet und baut bei jedem Push auf `main` und in Pull Requests, veröffentlicht dabei aber nichts. Die Pakete hängen 7 Tage als *Artifacts* am Lauf. Reine README-Änderungen lösen keinen Lauf aus.
+- **Updater:** `schnittpult/aktualisierung.py`, das Repo steht dort als Konstante `REPO`. Jedes Paket wird gegen `SHA256SUMS` aus dem Release geprüft. Das schützt vor beschädigten Dateien; wer im Repo Releases veröffentlichen darf, kann aber allen Nutzern Programme schicken. Schreibrechte also sparsam vergeben und Zwei-Faktor-Anmeldung nutzen.
+
+### Ein Update veröffentlichen
+
+1. `VERSION` in `schnittpult/app.py` erhöhen, immer dreiteilig, z. B. `"1.2.1"`.
+2. Committen, auf `main` pushen und warten, bis der Lauf auf GitHub grün ist.
+3. Die passende Marke setzen und pushen:
+
+   ```bash
+   git tag v1.2.1 && git push origin v1.2.1
+   ```
+
+Der Workflow prüft, ob die Marke zu `VERSION` passt, und übernimmt die schon getesteten Pakete dieses Stands; fehlen sie, baut und testet er neu. Das Release wird erst sichtbar, wenn beide Pakete und die Prüfsummen vollständig hochgeladen sind. Danach holen es sich die installierten Schnittpulte innerhalb weniger Stunden oder beim nächsten Start.
+
+### Windows von Hand
+
+Nur unter Windows, mit Python und Inno Setup 6: `pip install -r requirements.txt`, dann `python werkzeuge/windows/build.py`.

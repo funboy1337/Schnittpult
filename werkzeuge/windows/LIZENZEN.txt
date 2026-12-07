@@ -1,0 +1,32 @@
+Schnittpult für Windows enthält Programme und Bibliotheken anderer Autoren
+==========================================================================
+
+FFmpeg (ffmpeg.exe, ffprobe.exe und zugehörige DLLs)
+  Lizenz:     GNU Lesser General Public License (LGPL), Text in _internal\ffmpeg\LICENSE.txt
+  Fassung:    @FFMPEG_NAME@
+  Bezogen von: @FFMPEG_URL@
+  Bauanleitung und Skripte: https://github.com/FFmpeg-Builds/FFmpeg-Builds
+  Quelltext:  https://git.ffmpeg.org/ffmpeg.git
+  FFmpeg wird unverändert als eigenes Programm aufgerufen. Die Dateien im Ordner
+  _internal\ffmpeg dürfen durch eine andere Fassung ersetzt werden.
+
+Qt und PySide6 (Programmfenster), darin Qt WebEngine mit Chromium
+  Lizenz:     GNU Lesser General Public License Version 3 (LGPL-3.0);
+              Chromium-Bestandteile unter BSD- und weiteren Lizenzen
+  Quelltext:  https://code.qt.io/  und  https://download.qt.io/
+  Lizenzen:   https://doc.qt.io/qt-6/licensing.html
+              https://doc.qt.io/qt-6/qtwebengine-licensing.html
+              https://www.gnu.org/licenses/lgpl-3.0.html
+  Die Qt-Bibliotheken liegen als einzelne DLLs in _internal\PySide6 und dürfen
+  durch eine andere passende Fassung ersetzt werden.
+
+Python
+  Lizenz:     Python Software Foundation License, https://docs.python.org/3/license.html
+
+certifi (Wurzelzertifikate für sichere Verbindungen)
+  Lizenz:     Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/
+  Quelltext:  https://github.com/certifi/python-certifi
+
+PyInstaller (Startprogramm)
+  Lizenz:     GPL-2.0 mit Ausnahme für ausgelieferte Programme,
+              https://pyinstaller.org/en/stable/license.html

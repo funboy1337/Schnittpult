@@ -1,0 +1,39 @@
+{
+  "status": "rohschnitt",
+  "notiz": "Anzeige der Waage spiegelt. Beim Nachdreh Licht von der Seite.",
+  "clips": [
+    {
+      "id": "c02a",
+      "pfad": "material/roh/tag1/S02_waage_nah.mp4",
+      "art": "roh",
+      "version": null,
+      "kommentare": [
+        {
+          "t": 5.0,
+          "text": "Anzeige springt auf 500 Gramm"
+        }
+      ]
+    },
+    {
+      "id": "c02b",
+      "pfad": "material/bearbeitet/S02_waage_v1.mp4",
+      "art": "bearbeitet",
+      "version": 1,
+      "kommentare": []
+    }
+  ],
+  "raster": [
+    {
+      "id": "r02a",
+      "clip": "c02b",
+      "werte": {
+        "effekte": "Ausschnitt vergrößert",
+        "unterton": "Rieseln von Mehl",
+        "fremdmaterial": "Foto eines Getreidefelds",
+        "quelle": "Bildarchiv, Anfrage verschickt",
+        "lizenz": "angefragt",
+        "stilmittel": "Kontrastschnitt"
+      }
+    }
+  ]
+}

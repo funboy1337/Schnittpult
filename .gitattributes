@@ -1,0 +1,6 @@
+# Auf beiden Systemen gleiche Zeilenenden, sonst starten die Shell-Skripte nicht
+* text=auto eol=lf
+*.mp4 binary
+*.mp3 binary
+*.ico binary
+*.png binary

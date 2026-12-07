@@ -1,0 +1,730 @@
+#!/usr/bin/env python3
+"""Schnittpult als Desktop-Programm (Qt/PySide6).
+
+Das Fenster zeigt die Oberfläche über Qt WebEngine an; der Datenteil (server.py) läuft unsichtbar
+im selben Prozess auf einem nur für dieses Fenster freigegebenen lokalen Port.
+"""
+import json
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+HIER = Path(__file__).resolve().parent
+sys.path.insert(0, str(HIER))
+
+import aktualisierung  # noqa: E402
+import plattform  # noqa: E402
+import server  # noqa: E402
+
+from PySide6.QtCore import (QByteArray, QLockFile, QMarginsF, QObject, QStandardPaths, QTimer, QUrl, Qt,  # noqa: E402
+                            Signal)
+from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPageLayout, QPageSize  # noqa: E402
+from PySide6.QtNetwork import QNetworkCookie  # noqa: E402
+from PySide6.QtWebEngineCore import (QWebEnginePage, QWebEngineProfile, QWebEngineScript,  # noqa: E402
+                                     QWebEngineSettings)
+from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
+from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QPushButton, QTextBrowser  # noqa: E402
+
+VERSION = "1.2.0"
+KONFIG = plattform.konfig_ordner() / "einstellungen.json"
+BEVORZUGTER_PORT = 47615
+UPDATE_ERSTMALS = 5_000  # ms nach dem Start
+UPDATE_ABSTAND = 4 * 3600 * 1000
+WA = QWebEnginePage.WebAction
+NICHT_IM_KONTEXTMENUE = {
+    WA.Back, WA.Forward, WA.Reload, WA.ReloadAndBypassCache, WA.Stop, WA.ViewSource, WA.SavePage,
+    WA.InspectElement, WA.OpenLinkInNewWindow, WA.OpenLinkInNewTab, WA.OpenLinkInThisWindow,
+    WA.OpenLinkInNewBackgroundTab, WA.DownloadLinkToDisk, WA.DownloadImageToDisk, WA.DownloadMediaToDisk,
+    WA.CopyLinkToClipboard, WA.CopyImageUrlToClipboard, WA.CopyMediaUrlToClipboard, WA.CopyImageToClipboard,
+}
+
+
+# ------------------------------------------------------------ Einstellungen
+
+def einstellungen_laden() -> dict:
+    try:
+        return json.loads(KONFIG.read_text("utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def einstellungen_speichern(e: dict):
+    KONFIG.parent.mkdir(parents=True, exist_ok=True)
+    KONFIG.write_text(json.dumps(e, ensure_ascii=False, indent=2), "utf-8")
+
+
+def beispiel_vorlage() -> Path | None:
+    return next((o for o in (HIER / "beispielprojekt", HIER.parent / "beispielprojekt") if o.is_dir()), None)
+
+
+class Seite(QWebEnginePage):
+    def __init__(self, profil, fenster):
+        super().__init__(profil, fenster)
+        self.fenster = fenster
+
+    def acceptNavigationRequest(self, url, art, hauptframe):
+        # Fremde Links im normalen Browser öffnen, nie im Programmfenster
+        if url.host() not in ("127.0.0.1", "localhost") and url.scheme() in ("http", "https"):
+            QDesktopServices.openUrl(url)
+            return False
+        return super().acceptNavigationRequest(url, art, hauptframe)
+
+    def createWindow(self, _typ):
+        return None
+
+    def javaScriptConsoleMessage(self, stufe, text, zeile, quelle):
+        if os.environ.get("SCHNITTPULT_DEBUG") or stufe == QWebEnginePage.JavaScriptConsoleMessageLevel.ErrorMessageLevel:
+            print(f"[js] {text} ({quelle}:{zeile})", file=sys.stderr)
+
+
+class Aktualisierer(QObject):
+    """Verbindet aktualisierung.py mit dem Fenster: sucht im Hintergrund, zeigt einen Knopf, installiert beim Beenden."""
+    ergebnis = Signal(str, str)  # "bereit" | "aktuell" | "fehler", Version bzw. Grund
+
+    def __init__(self, fenster):
+        super().__init__(fenster)
+        self.f = fenster
+        self.ordner = plattform.daten_ordner() / "updates"
+        self.programm = None if os.environ.get("SCHNITTPULT_SELBSTTEST") else aktualisierung.programmordner()
+        self.laeuft = self.manuell = self.neustart = self.sitzungsende = False
+        self.knopf = QPushButton(fenster.menuBar())
+        self.knopf.setObjectName("update-knopf")
+        self.knopf.setFlat(True)
+        self.knopf.clicked.connect(self.jetzt_neu_starten)
+        self.knopf.hide()
+        self.ergebnis.connect(self.fertig)
+        if not self.programm:
+            return
+        instanzen = plattform.daten_ordner() / "instanzen"
+        instanzen.mkdir(parents=True, exist_ok=True)
+        self.sperre = self.sperrdatei(instanzen / f"{os.getpid()}.lock")
+        self.sperre.tryLock(0)
+        # Beim Abmelden oder Herunterfahren nicht installieren, das könnte mittendrin abgeschossen werden
+        QApplication.instance().commitDataRequest.connect(self.sitzung_endet, Qt.ConnectionType.DirectConnection)
+        if not self.andere_instanz():
+            aktualisierung.aufraeumen(self.ordner, VERSION)
+        s = aktualisierung.bereit(self.ordner, VERSION)
+        if s and (self.automatisch_an() or s.get("manuell")):
+            self.hinweis(s)
+        self.uhr = QTimer(self)
+        self.uhr.timeout.connect(self.automatisch)
+        self.uhr.start(UPDATE_ABSTAND)
+        QTimer.singleShot(UPDATE_ERSTMALS, self.automatisch)
+
+    @staticmethod
+    def sperrdatei(p: Path) -> QLockFile:
+        s = QLockFile(str(p))
+        s.setStaleLockTime(0)  # nur Sperren beendeter Prozesse gelten als verwaist
+        return s
+
+    def andere_instanz(self) -> bool:
+        for p in (plattform.daten_ordner() / "instanzen").glob("*.lock"):
+            if p.stem != str(os.getpid()):
+                s = self.sperrdatei(p)
+                if not s.tryLock(0):
+                    return True
+                s.unlock()
+        return False
+
+    def sitzung_endet(self, _):
+        self.sitzungsende = True
+
+    def automatisch_an(self) -> bool:
+        return self.f.e.get("auto_update", True) is not False
+
+    def automatisch_setzen(self, an: bool):
+        self.f.e["auto_update"] = bool(an)
+        einstellungen_speichern(self.f.e)
+        if an:
+            self.automatisch()
+
+    def automatisch(self):
+        if self.automatisch_an():
+            self.starten(False)
+
+    def von_hand(self):
+        if not self.programm:
+            QMessageBox.information(self.f, "Updates", f"Schnittpult {VERSION}\n\nDieses Schnittpult läuft nicht aus einer "
+                                    "Installation und kann sich deshalb nicht selbst aktualisieren.")
+            return
+        self.f.js("SP.meldung('Suche nach Updates …')")
+        self.starten(True)
+
+    def starten(self, manuell: bool):
+        self.manuell = self.manuell or manuell
+        if self.laeuft or not self.programm:
+            return
+        self.laeuft = True
+
+        def arbeit():
+            try:
+                s = aktualisierung.suchen(self.ordner, VERSION, manuell)
+                meldung = ("bereit", s["version"]) if s else ("aktuell", "")
+            except aktualisierung.Fehler as e:
+                meldung = ("fehler", str(e))
+            except Exception as e:  # der Updater darf das Programm nie stören
+                meldung = ("fehler", type(e).__name__)
+            try:
+                self.ergebnis.emit(*meldung)
+            except RuntimeError:  # Fenster inzwischen geschlossen
+                pass
+        threading.Thread(target=arbeit, daemon=True).start()
+
+    def fertig(self, art, text):
+        manuell, self.manuell, self.laeuft = self.manuell, False, False
+        s = aktualisierung.bereit(self.ordner, VERSION) if art == "bereit" else None
+        if s:
+            if manuell and not s["manuell"]:  # von Hand gesucht, während die automatische Suche schon lief
+                s["manuell"] = True
+                try:
+                    aktualisierung.stand_schreiben(self.ordner, s)
+                except OSError:
+                    pass
+            self.hinweis(s)
+        if not manuell:
+            return
+        if s:
+            box = QMessageBox(QMessageBox.Icon.Information, "Updates", f"Schnittpult {text} ist geladen.", parent=self.f)
+            box.setInformativeText("Es wird beim Beenden installiert, oder jetzt sofort mit einem Neustart.")
+            jetzt = box.addButton("Jetzt neu starten", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Beim Beenden", QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is jetzt:
+                self.jetzt_neu_starten()
+        elif art == "fehler":
+            QMessageBox.warning(self.f, "Updates", f"Die Suche nach Updates hat nicht geklappt ({text}).\n\n"
+                                "Das Schnittpult läuft normal weiter.")
+        else:
+            QMessageBox.information(self.f, "Updates", f"Schnittpult {VERSION} – es gibt kein neueres Update.")
+
+    def hinweis(self, s):
+        if s["versuche"]:
+            self.knopf.setText(f"Update auf {s['version']} hat nicht geklappt – noch einmal versuchen")
+        else:
+            self.knopf.setText(f"Version {s['version']} ist bereit – Jetzt neu starten")
+        self.knopf.setToolTip("Vorher wird alles gespeichert. Sonst wird das Update beim Beenden installiert.")
+        self.f.menuBar().setCornerWidget(self.knopf)
+        self.knopf.show()
+        self.f.menuBar().adjustSize()
+
+    def jetzt_neu_starten(self):
+        if self.andere_instanz():
+            QMessageBox.information(self.f, "Updates", "Das Schnittpult ist noch in einem zweiten Fenster offen. "
+                                    "Bitte erst das andere Fenster schließen.")
+            return
+        self.neustart = True
+        self.f.close()
+
+    def nach_dem_schliessen(self):
+        """Das Fenster ist zu, alles ist gespeichert."""
+        if not self.programm:
+            return
+        s = aktualisierung.bereit(self.ordner, VERSION)
+        gewollt = s and (self.neustart or ((self.automatisch_an() or s["manuell"])
+                                           and s["versuche"] < aktualisierung.MAX_VERSUCHE))
+        # Liegt ein Projekt im Programmordner, würde der Austausch es mitreißen
+        projekt_drin = any(self.programm in Path(p).parents for p in self.f.e.get("zuletzt", []))
+        gestartet = False
+        if gewollt and not self.sitzungsende and not projekt_drin and not self.andere_instanz():
+            gestartet = aktualisierung.installieren(self.ordner, s, self.neustart)
+        self.sperre.unlock()
+        if self.neustart and not self.sitzungsende:
+            if not plattform.WINDOWS:
+                aktualisierung.linux_neustart(self.programm)  # bei einem Fehlschlag ist das die alte Version
+            elif not gestartet:
+                subprocess.Popen([sys.executable], env=aktualisierung.saubere_umgebung())
+
+
+class Hauptfenster(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.e = einstellungen_laden()
+        self.server = None
+        self.port = None
+        self.token = secrets.token_urlsafe(24)
+        self.wurzel: Path | None = None
+        self.schliessen_ok = False
+        self.testziel: Path | None = None  # nur Selbsttest: Exporte ohne Dialog hierhin
+        self.downloads = []
+
+        self.setWindowTitle("Schnittpult")
+        self.setMinimumSize(900, 560)
+        if self.e.get("geometrie"):
+            self.restoreGeometry(QByteArray.fromBase64(self.e["geometrie"].encode()))
+        else:
+            self.resize(1440, 900)
+
+        speicher = plattform.daten_ordner() / "webprofil"
+        self.profil = QWebEngineProfile("schnittpult", self)
+        self.profil.setPersistentStoragePath(str(speicher))
+        self.profil.setCachePath(str(speicher / "cache"))
+        s = self.profil.settings()
+        s.setAttribute(QWebEngineSettings.WebAttribute.PlaybackRequiresUserGesture, False)
+        s.setAttribute(QWebEngineSettings.WebAttribute.FullScreenSupportEnabled, True)
+        s.setAttribute(QWebEngineSettings.WebAttribute.LocalStorageEnabled, True)
+        skript = QWebEngineScript()
+        skript.setName("desktop")
+        skript.setSourceCode("window.SP_DESKTOP = true;" + (
+            "window.SP_PROXY = true;" if os.environ.get("SCHNITTPULT_PROXY") else ""))  # Proxy-Weg zum Testen erzwingen
+        skript.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+        skript.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        self.profil.scripts().insert(skript)
+        self.profil.downloadRequested.connect(self.download)
+
+        self.ansicht = QWebEngineView(self)
+        self.seite = Seite(self.profil, self)
+        self.ansicht.setPage(self.seite)
+        self.ansicht.setZoomFactor(float(self.e.get("zoom", 1.0)))
+        self.ansicht.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.ansicht.customContextMenuRequested.connect(self.kontextmenue)
+        self.seite.titleChanged.connect(lambda t: self.setWindowTitle(t or "Schnittpult"))
+        self.seite.fullScreenRequested.connect(self.vollbild_anfrage)
+        self.setCentralWidget(self.ansicht)
+        self.updates = Aktualisierer(self)
+        self.menues_bauen()
+        self.statusBar().hide()
+
+    # ------------------------------------------------------------ Menüs
+    def aktion(self, menue, text, funktion, kuerzel=None, name=None):
+        a = QAction(text, self)
+        if kuerzel:
+            a.setShortcut(QKeySequence(kuerzel))
+            a.setShortcutContext(Qt.ShortcutContext.WindowShortcut)
+        a.triggered.connect(funktion)
+        a.setObjectName(name or text)
+        menue.addAction(a)
+        return a
+
+    def js(self, code):
+        self.seite.runJavaScript(code)
+
+    def menues_bauen(self):
+        mb = self.menuBar()
+        d = mb.addMenu("&Datei")
+        self.aktion(d, "Neues Projekt …", self.neues_projekt)
+        self.aktion(d, "Projekt öffnen …", self.projekt_oeffnen_dialog, QKeySequence.StandardKey.Open)
+        self.zuletzt_menue = d.addMenu("Zuletzt geöffnet")
+        self.zuletzt_menue.aboutToShow.connect(self.zuletzt_fuellen)
+        d.addSeparator()
+        self.aktion(d, "Neues Kapitel …", lambda: self.js("SP.neuesKapitel()"), "Ctrl+Shift+K")
+        self.aktion(d, "Speichern", lambda: self.js("SP.speichern().then(()=>SP.meldung('Gespeichert.'))"),
+                    QKeySequence.StandardKey.Save, "speichern")
+        d.addSeparator()
+        self.aktion(d, "Projektordner im Dateimanager zeigen", self.ordner_zeigen)
+        self.aktion(d, "Materialordner hinzufügen …", self.materialordner_hinzu)
+        d.addSeparator()
+        self.aktion(d, "Beenden", self.close, "Ctrl+Q")  # StandardKey.Quit ist unter Windows leer
+
+        b = mb.addMenu("&Bearbeiten")
+        for text, wa, k in [("Rückgängig", WA.Undo, QKeySequence.StandardKey.Undo),
+                            ("Wiederholen", WA.Redo, QKeySequence.StandardKey.Redo), (None, None, None),
+                            ("Ausschneiden", WA.Cut, QKeySequence.StandardKey.Cut),
+                            ("Kopieren", WA.Copy, QKeySequence.StandardKey.Copy),
+                            ("Einfügen", WA.Paste, QKeySequence.StandardKey.Paste),
+                            ("Alles auswählen", WA.SelectAll, QKeySequence.StandardKey.SelectAll)]:
+            if text is None:
+                b.addSeparator()
+                continue
+            self.aktion(b, text, lambda _=False, w=wa: self.seite.triggerAction(w), k)
+        b.addSeparator()
+        self.aktion(b, "Neue Szene einfügen", lambda: self.js("SP.neueSzene()"), "Ctrl+Shift+N", "neue-szene")
+        self.aktion(b, "Quellraster && Projekt-Einstellungen", lambda: self.js("SP.ansicht('einstellungen')"), "Ctrl+,")
+
+        a = mb.addMenu("&Ansicht")
+        for i, (text, name) in enumerate([("Skript", "skript"), ("Übersicht", "uebersicht"),
+                                          ("Material scannen", "scan"), ("Quellraster && Projekt", "einstellungen")], 1):
+            self.aktion(a, text, lambda _=False, n=name: self.js(f"SP.ansicht('{n}')"), f"Ctrl+{i}", "ansicht-" + name)
+        a.addSeparator()
+        self.aktion(a, "Bearbeiten / Lesen umschalten", lambda: self.js("SP.ansicht('skript').then(()=>SP.modus())"),
+                    "Ctrl+E", "modus")
+        a.addSeparator()
+        self.aktion(a, "Vergrößern", lambda: self.zoom(1.1), QKeySequence.StandardKey.ZoomIn)
+        self.aktion(a, "Verkleinern", lambda: self.zoom(1 / 1.1), QKeySequence.StandardKey.ZoomOut)
+        self.aktion(a, "Originalgröße", lambda: self.zoom(None), "Ctrl+0")
+        self.aktion(a, "Vollbild", self.vollbild, QKeySequence.StandardKey.FullScreen)
+        a.addSeparator()
+        self.aktion(a, "Neu laden (nach Änderungen von außen)", self.neu_laden, QKeySequence.StandardKey.Refresh)
+
+        x = mb.addMenu("E&xport")
+        self.aktion(x, "Export ins Schnittprogramm (Kdenlive / DaVinci / EDL) …",
+                    lambda: self.js("SP.schnittExport()"), "Ctrl+Shift+E", "schnitt")
+        x.addSeparator()
+        self.aktion(x, "Rechteliste (CSV) …", lambda: self.export_url("/export/quellen.csv?nur=rechte"), name="rechteliste")
+        self.aktion(x, "Quellraster komplett (CSV) …", lambda: self.export_url("/export/quellen.csv"), name="quellraster")
+        x.addSeparator()
+        self.aktion(x, "Skript als PDF …", self.pdf_export, "Ctrl+P", "pdf")
+        self.aktion(x, "Skript als Markdown …", lambda: self.export_url("/export/skript.md"), name="markdown")
+
+        h = mb.addMenu("&Hilfe")
+        self.aktion(h, "Anleitung öffnen", self.anleitung, QKeySequence.StandardKey.HelpContents)
+        h.addSeparator()
+        self.aktion(h, "Nach Updates suchen …", self.updates.von_hand, name="updates-suchen")
+        auto = self.aktion(h, "Updates automatisch installieren", self.updates.automatisch_setzen, name="updates-auto")
+        auto.setCheckable(True)
+        auto.setChecked(self.updates.automatisch_an())
+        h.addSeparator()
+        self.aktion(h, f"Version {VERSION}", self.ueber, name="version").setEnabled(False)
+        self.aktion(h, "Über Schnittpult", self.ueber)
+
+    def kontextmenue(self, punkt):
+        menue = self.ansicht.createStandardContextMenu()
+        verboten = {self.seite.action(w) for w in NICHT_IM_KONTEXTMENUE}
+        for a in list(menue.actions()):
+            if a in verboten:
+                menue.removeAction(a)
+        # doppelte/führende Trenner entfernen
+        vorher_trenner = True
+        for a in list(menue.actions()):
+            if a.isSeparator() and vorher_trenner:
+                menue.removeAction(a)
+            vorher_trenner = a.isSeparator()
+        if menue.actions():
+            menue.exec(self.ansicht.mapToGlobal(punkt))
+
+    # ------------------------------------------------------------ Projekte
+    def basis(self):
+        return f"http://127.0.0.1:{self.port}"
+
+    def projekt_oeffnen(self, pfad, nachfragen=True) -> bool:
+        wurzel = Path(pfad).expanduser().resolve()
+        if not wurzel.is_dir():
+            QMessageBox.warning(self, "Projekt nicht gefunden", f"Den Ordner gibt es nicht (mehr):\n{wurzel}")
+            self.zuletzt_entfernen(wurzel)
+            return False
+        if not server.ist_projekt(wurzel):
+            if nachfragen and QMessageBox.question(
+                    self, "Kein Schnittpult-Projekt",
+                    f"Der Ordner\n{wurzel}\nist noch kein Schnittpult-Projekt.\n\nSoll hier ein neues Projekt angelegt werden? "
+                    "Vorhandene Dateien bleiben unangetastet.") != QMessageBox.StandardButton.Yes:
+                return False
+            server.projekt_anlegen(wurzel)
+
+        def weiter():
+            if self.server is None:
+                try:
+                    self.server, self.port = server.starte_server(wurzel, BEVORZUGTER_PORT, self.token)
+                except OSError:
+                    self.server, self.port = server.starte_server(wurzel, 0, self.token)
+                cookie = QNetworkCookie(QByteArray(b"sp_token"), QByteArray(self.token.encode()))
+                cookie.setPath("/")
+                cookie.setHttpOnly(True)
+                # erst laden, wenn das Zugangs-Cookie wirklich gesetzt ist (setCookie arbeitet asynchron)
+                ziel = QUrl(self.basis() + "/")
+                geladen = []
+
+                def cookie_da(c):
+                    if bytes(c.name()) == b"sp_token" and not geladen:
+                        geladen.append(1)
+                        self.seite.setUrl(ziel)
+                self.profil.cookieStore().cookieAdded.connect(cookie_da)
+                self.profil.cookieStore().setCookie(cookie, QUrl(self.basis()))
+                QTimer.singleShot(1500, lambda: cookie_da(cookie))  # Sicherheitsnetz
+                self.wurzel = wurzel
+                self.zuletzt_merken(wurzel)
+                return
+            else:
+                server.Handler.projekt = server.Projekt(wurzel)
+            self.wurzel = wurzel
+            self.zuletzt_merken(wurzel)
+            self.seite.setUrl(QUrl(self.basis() + "/"))
+
+        if self.server is not None:
+            self.js_warten("SP.speichern()", lambda *_: weiter())
+        else:
+            weiter()
+        return True
+
+    def projekt_oeffnen_dialog(self):
+        start = str(self.wurzel.parent if self.wurzel else Path.home())
+        pfad = QFileDialog.getExistingDirectory(self, "Projektordner öffnen", start)
+        if pfad:
+            self.projekt_oeffnen(pfad)
+
+    def neues_projekt(self):
+        pfad = QFileDialog.getExistingDirectory(
+            self, "Ordner für das neue Projekt wählen (am besten ein leerer Ordner)", str(Path.home()))
+        if not pfad:
+            return
+        if server.ist_projekt(Path(pfad)):
+            QMessageBox.information(self, "Projekt vorhanden", "In diesem Ordner gibt es schon ein Projekt – es wird geöffnet.")
+        else:
+            server.projekt_anlegen(Path(pfad))
+        self.projekt_oeffnen(pfad, nachfragen=False)
+
+    def zuletzt_merken(self, wurzel):
+        z = [p for p in self.e.get("zuletzt", []) if Path(p) != wurzel]
+        self.e["zuletzt"] = [str(wurzel)] + z[:9]
+        einstellungen_speichern(self.e)
+
+    def zuletzt_entfernen(self, wurzel):
+        self.e["zuletzt"] = [p for p in self.e.get("zuletzt", []) if Path(p) != wurzel]
+        einstellungen_speichern(self.e)
+
+    def zuletzt_fuellen(self):
+        m = self.zuletzt_menue
+        m.clear()
+        for p in self.e.get("zuletzt", []):
+            titel = p
+            try:
+                titel = json.loads((Path(p) / "projekt.json").read_text("utf-8")).get("titel") or p
+            except (OSError, json.JSONDecodeError):
+                pass
+            a = m.addAction(f"{titel}   —   {p}")
+            a.triggered.connect(lambda _=False, pfad=p: self.projekt_oeffnen(pfad))
+        if not m.actions():
+            m.addAction("(noch keine)").setEnabled(False)
+
+    def ordner_zeigen(self):
+        if self.wurzel:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.wurzel)))
+
+    def materialordner_hinzu(self):
+        if not self.wurzel:
+            return
+        pfad = QFileDialog.getExistingDirectory(self, "Ordner mit Videomaterial wählen", str(self.wurzel))
+        if not pfad:
+            return
+        k = server.Handler.projekt.konfig()
+        rel = plattform.projekt_pfad(Path(pfad).resolve(), self.wurzel)
+        if rel not in k.get("materialordner", []):
+            k.setdefault("materialordner", []).append(rel)
+            server.sicher_schreiben(server.Handler.projekt.datei,
+                                    (json.dumps(k, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+        self.js(f"SP.meldung({json.dumps('Materialordner hinzugefügt: ' + rel)}); SP.ansicht('scan')")
+
+    # ------------------------------------------------------------ Exporte
+    def export_ordner(self) -> Path:
+        o = self.e.get("exportordner")
+        if o and Path(o).is_dir():
+            return Path(o)
+        ziel = (self.wurzel or Path.home()) / "exporte"
+        ziel.mkdir(exist_ok=True)
+        return ziel
+
+    def speicherziel(self, vorschlag: str, filter_: str) -> Path | None:
+        if self.testziel:
+            return self.testziel / vorschlag
+        pfad, _ = QFileDialog.getSaveFileName(self, "Exportieren nach …", str(self.export_ordner() / vorschlag), filter_)
+        if not pfad:
+            return None
+        self.e["exportordner"] = str(Path(pfad).parent)
+        einstellungen_speichern(self.e)
+        return Path(pfad)
+
+    def export_url(self, pfad):
+        if self.port:
+            self.js("SP.speichern()")
+            QTimer.singleShot(400, lambda: self.seite.download(QUrl(self.basis() + pfad)))
+
+    def download(self, d):
+        name = d.downloadFileName()
+        endung = Path(name).suffix
+        ziel = self.speicherziel(name, f"*{endung} ({'*' + endung});;Alle Dateien (*)")
+        if not ziel:
+            d.cancel()
+            return
+        try:
+            ziel.unlink(missing_ok=True)  # Überschreiben wurde im Dialog bestätigt
+        except OSError:  # Windows: z. B. CSV noch in Excel offen
+            d.cancel()
+            return self.js(f"SP.meldung({json.dumps(f'„{ziel.name}“ ist noch in einem anderen Programm geöffnet.')}, true)")
+        d.setDownloadDirectory(str(ziel.parent))
+        d.setDownloadFileName(ziel.name)
+        self.downloads.append(d)
+        d.isFinishedChanged.connect(lambda: self.download_fertig(d, ziel))
+        d.accept()
+
+    def download_fertig(self, d, ziel):
+        ok = d.state() == d.DownloadState.DownloadCompleted
+        text = f"Exportiert: {ziel}" if ok else f"Export fehlgeschlagen: {d.interruptReasonString()}"
+        self.js(f"SP.meldung({json.dumps(text)}, {json.dumps(not ok)})")
+
+    def pdf_export(self):
+        if not self.port:
+            return
+        ziel = self.speicherziel("skript.pdf", "PDF (*.pdf)")
+        if not ziel:
+            return
+        self.js("SP.speichern()")
+        self._pdfseite = QWebEnginePage(self.profil, self)
+
+        def geladen(ok):
+            if not ok:
+                return self.js("SP.meldung('PDF-Export fehlgeschlagen', true)")
+            layout = QPageLayout(QPageSize(QPageSize.PageSizeId.A4), QPageLayout.Orientation.Portrait,
+                                 QMarginsF(18, 16, 18, 16), QPageLayout.Unit.Millimeter)
+            self._pdfseite.printToPdf(str(ziel), layout)
+
+        def fertig(pfad, ok):
+            self.js(f"SP.meldung({json.dumps(('PDF gespeichert: ' if ok else 'PDF fehlgeschlagen: ') + pfad)}, {json.dumps(not ok)})")
+            self.pdf_ergebnis = (pfad, ok)
+        self._pdfseite.loadFinished.connect(geladen)
+        self._pdfseite.pdfPrintingFinished.connect(fertig)
+        QTimer.singleShot(400, lambda: self._pdfseite.setUrl(QUrl(self.basis() + "/export/skript.html")))
+
+    # ------------------------------------------------------------ Sonstiges
+    def zoom(self, faktor):
+        z = 1.0 if faktor is None else max(0.5, min(2.5, self.ansicht.zoomFactor() * faktor))
+        self.ansicht.setZoomFactor(z)
+        self.e["zoom"] = z
+        einstellungen_speichern(self.e)
+
+    def vollbild(self):
+        self.showNormal() if self.isFullScreen() else self.showFullScreen()
+
+    def vollbild_anfrage(self, anfrage):
+        anfrage.accept()
+        if anfrage.toggleOn():
+            self.menuBar().hide()
+            self.showFullScreen()
+        else:
+            self.menuBar().show()
+            self.showNormal()
+
+    def neu_laden(self):
+        self.js_warten("SP.speichern()", lambda *_: self.seite.triggerAction(WA.Reload))
+
+    def anleitung(self):
+        for kandidat in (HIER.parent / "README.md", HIER / "README.md"):
+            if kandidat.exists():
+                if plattform.WINDOWS:  # .md ist dort mit keinem Programm verknüpft
+                    return self.anleitung_fenster(kandidat)
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(kandidat)))
+                return
+
+    def anleitung_fenster(self, datei):
+        self._anleitung = t = QTextBrowser(self)
+        t.setWindowFlag(Qt.WindowType.Window)
+        t.setWindowTitle("Schnittpult – Anleitung")
+        t.setWindowIcon(self.windowIcon())
+        t.setOpenExternalLinks(True)
+        t.setMarkdown(plattform.text_lesen(datei))
+        t.resize(900, 800)
+        t.show()
+
+    def ueber(self):
+        QMessageBox.about(self, "Über Schnittpult",
+                          f"<h3>Schnittpult {VERSION}</h3><p>Skript und Filmmaterial nebeneinander.</p>"
+                          f"<p>Projekt: {self.wurzel or '–'}</p>"
+                          f"<p>Einstellungen: {KONFIG}</p>")
+
+    def js_warten(self, ausdruck, rueckruf, frist=4.0):
+        """Führt einen (evtl. asynchronen) JS-Ausdruck aus und ruft rueckruf(ok, wert) auf."""
+        marke = "__sp_" + secrets.token_hex(4)
+        self.seite.runJavaScript(
+            f"window.{marke}=null; try{{Promise.resolve(({ausdruck})).then(v=>window.{marke}={{ok:true,v:v===undefined?null:v}},"
+            f"e=>window.{marke}={{ok:false,v:String(e)}})}}catch(e){{window.{marke}={{ok:false,v:String(e)}}}}")
+        ende = time.monotonic() + frist
+
+        def pruefen():
+            def antwort(r):
+                if r:
+                    r = json.loads(r)
+                    rueckruf(r["ok"], r.get("v"))
+                elif time.monotonic() > ende:
+                    rueckruf(False, "Zeitüberschreitung")
+                else:
+                    QTimer.singleShot(80, pruefen)
+            # als JSON-Text: PySide gibt für JavaScript-Objekte nur einen leeren Text zurück
+            self.seite.runJavaScript(f"window.{marke} ? JSON.stringify(window.{marke}) : ''", 0, antwort)
+        QTimer.singleShot(50, pruefen)
+
+    def closeEvent(self, ev):
+        if self.schliessen_ok or self.server is None:
+            self.schliessen_ok = True
+            self.e["geometrie"] = bytes(self.saveGeometry().toBase64()).decode()
+            einstellungen_speichern(self.e)
+            ev.accept()
+            return
+        ev.ignore()
+
+        def gespeichert(ok, _):
+            def pruefen(ok2, offen):
+                if self.updates.neustart and (offen or not ok2):  # für ein Update nie Text riskieren
+                    self.updates.neustart = False
+                    QMessageBox.warning(self, "Nicht gespeichert", "Es konnte nicht alles gespeichert werden. "
+                                        "Das Schnittpult bleibt deshalb offen, das Update wartet.")
+                    return
+                if ok2 and offen and QMessageBox.question(
+                        self, "Nicht gespeichert",
+                        "Einige Änderungen konnten nicht gespeichert werden. Trotzdem schließen?") != QMessageBox.StandardButton.Yes:
+                    return
+                self.schliessen_ok = True
+                self.close()
+            self.js_warten("SP.istUngespeichert()", pruefen, 2.0)
+        self.js_warten("SP.speichern()", gespeichert, 4.0)
+
+    def beispiel_oeffnen(self):
+        """Arbeitet auf einer Kopie in „Dokumente“, damit die Vorlage erhalten bleibt."""
+        dokumente = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        ziel = Path(dokumente or Path.home()) / "Schnittpult-Beispiel"
+        try:
+            if not ziel.exists():
+                shutil.copytree(beispiel_vorlage(), ziel, ignore=shutil.ignore_patterns(".cache"))
+        except OSError as e:
+            QMessageBox.warning(self, "Beispielprojekt", f"Das Beispielprojekt ließ sich nicht anlegen:\n{e}")
+            return
+        self.projekt_oeffnen(ziel, nachfragen=False)
+
+    def willkommen(self):
+        box = QMessageBox(self)
+        box.setWindowTitle("Willkommen beim Schnittpult")
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setText("<b>Willkommen!</b><br>Welches Projekt soll geöffnet werden?")
+        oeffnen = box.addButton("Projekt öffnen …", QMessageBox.ButtonRole.AcceptRole)
+        neu = box.addButton("Neues Projekt …", QMessageBox.ButtonRole.ActionRole)
+        beispiel = box.addButton("Beispielprojekt", QMessageBox.ButtonRole.ActionRole) if beispiel_vorlage() else None
+        box.addButton("Beenden", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is oeffnen:
+            self.projekt_oeffnen_dialog()
+        elif box.clickedButton() is neu:
+            self.neues_projekt()
+        elif beispiel and box.clickedButton() is beispiel:
+            self.beispiel_oeffnen()
+        if not self.wurzel:
+            QTimer.singleShot(0, QApplication.quit)
+
+
+def main():
+    os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-logging")
+    QApplication.setApplicationName("Schnittpult")
+    QApplication.setOrganizationName("Schnittpult")
+    QApplication.setApplicationVersion(VERSION)
+    app = QApplication(sys.argv)
+    app.setDesktopFileName("schnittpult")
+    icon = HIER / ("schnittpult.ico" if plattform.WINDOWS else "schnittpult.svg")
+    if icon.exists():
+        app.setWindowIcon(QIcon(str(icon)))
+    if "--nach-update" not in sys.argv and aktualisierung.setup_laeuft():
+        QMessageBox.information(None, "Schnittpult", "Das Schnittpult wird gerade aktualisiert.\n"
+                                "Bitte in einer Minute noch einmal starten.")
+        return
+    f = Hauptfenster()
+    f.show()
+    argumente = [a for a in sys.argv[1:] if not a.startswith("-")]
+    selbsttest = os.environ.get("SCHNITTPULT_SELBSTTEST")
+    if argumente:
+        f.projekt_oeffnen(argumente[0])
+    else:
+        letzte = next((p for p in f.e.get("zuletzt", []) if Path(p).is_dir()), None)
+        if letzte:
+            f.projekt_oeffnen(letzte, nachfragen=False)
+        else:
+            QTimer.singleShot(200, f.willkommen)
+    if selbsttest:
+        import selbsttest as st
+        st.starten(f, Path(selbsttest))
+    code = app.exec()
+    if f.schliessen_ok:
+        f.updates.nach_dem_schliessen()
+    sys.exit(code or (selbsttest and not getattr(f, "selbsttest_ok", False)) or 0)
+
+
+if __name__ == "__main__":
+    main()
