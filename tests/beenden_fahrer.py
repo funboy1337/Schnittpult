@@ -137,6 +137,21 @@ class Ablauf:
         melde("danach", (yield from self.im_editor("DANACH")))
         self.f.close()
 
+    def wechsel_scheitert(self):
+        yield from self.geladen()
+        schreiben["art"] = "kaputt"
+        yield from self.im_editor("WICHTIG")
+        yield "js", "($('#kapitelliste li[data-datei=\"02-teig.md\"]').click(), 1)"
+        yield "warte", 3
+        melde("kapitel", (yield "js", "[S.akt, $('#kapitelliste li.aktiv').dataset.datei]"))
+        melde("text noch da", (yield "js", "document.querySelector('#editor').value.includes('WICHTIG')"))
+        melde("weiter tippen", (yield from self.im_editor("NOCHWAS")))
+        schreiben["art"] = "normal"
+        yield "js", "($('#kapitelliste li[data-datei=\"02-teig.md\"]').click(), 1)"
+        yield from self.geladen("02-teig.md")
+        melde("danach", (yield from self.im_editor("DANACH")))
+        self.f.close()
+
     def szenenwechsel(self):
         yield from self.geladen()
         schreiben["sekunden"] = 1

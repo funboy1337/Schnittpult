@@ -215,8 +215,8 @@ def programmordner() -> Path | None:
 
 
 def windows_befehl(setup: Path, pid: int, neustart: bool) -> list[str]:
-    """WARTEPID und NEUSTART wertet schnittpult.iss aus."""
-    return [str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", f"/WARTEPID={pid}",
+    """WARTEPID und NEUSTART wertet schnittpult.iss aus. /SILENT zeigt nur den Fortschritt, damit niemand mittendrin startet."""
+    return [str(setup), "/SILENT", "/NOCANCEL", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", f"/WARTEPID={pid}",
             f"/NEUSTART={int(neustart)}", f"/LOG={setup.parent / 'installation.log'}"]
 
 

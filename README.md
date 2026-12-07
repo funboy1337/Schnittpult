@@ -27,7 +27,7 @@ Danach steht **Schnittpult** im Anwendungsmenü unter *Multimedia* bzw. bei der 
 
 - Installiert wird nur für den eigenen Benutzer, nach `~/.local/share/schnittpult/`. Es braucht dafür keine Administratorrechte.
 - **Entfernen:** `~/.local/share/schnittpult/programm/deinstallieren.sh` ausführen, genauso per Rechtsklick → Ausführen. Die Projektordner bleiben dabei unangetastet.
-- **Weitergeben:** `bash werkzeuge/build.sh` erzeugt `dist/Schnittpult-1.3.0-linux.tar.gz`. Die Datei entpacken und darin `installieren.sh` ausführen. Ein AppImage gibt es bisher nicht, siehe Abschnitt 7.
+- **Weitergeben:** `bash werkzeuge/build.sh` erzeugt `dist/Schnittpult-1.3.1-linux.tar.gz`. Die Datei entpacken und darin `installieren.sh` ausführen. Ein AppImage gibt es bisher nicht, siehe Abschnitt 7.
 
 ### Windows: installieren
 
@@ -58,6 +58,7 @@ Ein Projekt ist einfach ein Ordner mit `projekt.json`, `skript/` und `szenen/`. 
 Das installierte Schnittpult sucht beim Start und danach alle vier Stunden im Hintergrund nach einer neuen Version und lädt sie. Oben rechts erscheint dann **„Version … ist bereit – Jetzt neu starten“**.
 
 - Ein Klick darauf speichert alles, installiert und öffnet das Schnittpult wieder. Ohne Klick wird beim nächsten Beenden installiert. Mitten in der Arbeit startet nichts neu.
+- **Windows:** Während der Installation ist kurz ein Fenster mit Fortschrittsbalken zu sehen. Das Schnittpult bitte erst wieder starten, wenn es verschwunden ist.
 - Projekte, Videos und Einstellungen fasst ein Update nicht an. Klappt es nicht, bleibt die alte Version in Betrieb. Nur wenn der Rechner genau während der Installation ausgeht, muss man den Installer eventuell noch einmal von Hand ausführen.
 - Unter **Hilfe** stehen die aktuelle Version, *Nach Updates suchen …* und der Schalter *Updates automatisch installieren*.
 - Ohne Internet läuft alles normal weiter. Abgefragt wird nur GitHub, ohne Anmeldung.

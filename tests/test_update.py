@@ -74,7 +74,7 @@ class Versionen(unittest.TestCase):
 
     def test_windows_befehl(self):
         b = akt.windows_befehl(Path("x") / "s.exe", 42, True)
-        self.assertTrue({"/VERYSILENT", "/SUPPRESSMSGBOXES", "/CURRENTUSER", "/WARTEPID=42", "/NEUSTART=1"} <= set(b))
+        self.assertTrue({"/SILENT", "/NOCANCEL", "/SUPPRESSMSGBOXES", "/CURRENTUSER", "/WARTEPID=42", "/NEUSTART=1"} <= set(b))
         iss = (BASIS / "werkzeuge/windows/schnittpult.iss").read_text("utf-8")
         for teil in ("{param:WARTEPID|0}", "{param:NEUSTART|0}", "PrivilegesRequired=lowest", "SetupMutex=SchnittpultSetup"):
             self.assertIn(teil, iss)

@@ -35,7 +35,9 @@ Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [Files]
-Source: "..\..\dist\Schnittpult\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+; Schnittpult.exe zuletzt: Wer waehrend eines Updates startet, bekaeme sonst "Failed to load Python DLL"
+Source: "..\..\dist\Schnittpult\*"; DestDir: "{app}"; Excludes: "\Schnittpult.exe"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\..\dist\Schnittpult\Schnittpult.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Schnittpult"; Filename: "{app}\Schnittpult.exe"

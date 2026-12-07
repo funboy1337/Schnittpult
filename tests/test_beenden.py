@@ -76,6 +76,14 @@ class Beenden(unittest.TestCase):
                     self.assertTrue(angenommen)
                     self.assertEqual([w for w in ["EINS", *angenommen] if w not in da], [])
 
+    def test_kapitelwechsel_ohne_live_wenn_speichern_scheitert(self):
+        """Ohne Live-Abgleich gibt es keinen Entwurf: Das Kapitel bleibt offen, bis der Text gespeichert ist."""
+        e = self.fahren("wechsel_scheitert", live=False)
+        self.assertEqual([e[k] for k in ("text noch da", "weiter tippen", "kapitel", "danach")], [True, True, ["01-zutaten.md"] * 2, True])
+        eins, zwei = ((self.projekt / "skript" / d).read_text("utf-8") for d in ("01-zutaten.md", "02-teig.md"))
+        self.assertTrue("WICHTIG" in eins and "NOCHWAS" in eins)
+        self.assertIn("DANACH", zwei)
+
     def test_schliessen_vor_dem_laden(self):
         self.assertNotIn(("frage", True), self.fahren("vor_dem_laden").items())
 

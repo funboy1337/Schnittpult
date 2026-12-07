@@ -258,6 +258,11 @@ async function kapitelOeffnen(datei, szeneId) {
     try { k = await api("GET", "/api/kapitel/" + encodeURIComponent(datei)); } catch (e) { return toast(e.message, true); }
     if (S.akt && S.akt !== datei) await kapitelVerlassen();  // zwischen dem ersten Speichern und der Sperre getippt
     if (nr !== oeffnenNr) return;
+    if (!L.an && S.akt !== datei && kapitelOffen()) {  // nicht gespeichert, und ohne Live-Abgleich gibt es keinen Entwurf
+      kapitelListeZeichnen();
+      toast("Speichern fehlgeschlagen. Das Kapitel bleibt offen, damit dein Text nicht verloren geht.", true);
+      return false;
+    }
     kapitelEinsetzen(k);
   } finally {
     if (nr === oeffnenNr) editor.readOnly = !S.akt;
@@ -295,7 +300,7 @@ $("#neues-kapitel").addEventListener("click", async () => {
     await api("PUT", "/api/kapitel/" + encodeURIComponent(datei), { text: `# ${titel}\n\n`, neu: true });
   } catch (e) { return toast(e.message, true); }
   S.kapitel = (await api("GET", "/api/projekt")).kapitel;
-  await kapitelOeffnen(datei);
+  if ((await kapitelOeffnen(datei)) === false) return;
   toast(`Kapitel „${titel}“ angelegt (${datei})`);
 });
 
