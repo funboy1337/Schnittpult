@@ -30,6 +30,12 @@ def show(f):
         uhr.stop()
         print("Knopf:", f.updates.knopf.text(), flush=True)
         f.grab().save(aus + ".png")
+        geladen()
+
+    def geladen(da=False):  # der Knopf kann vor dem Kapitel da sein; bis dahin ist das Textfeld gesperrt
+        if not da:
+            return f.seite.runJavaScript("typeof S !== 'undefined' && !!S.akt", 0,
+                                         lambda r: geladen(True) if r else QTimer.singleShot(50, geladen))
         # ungespeicherter Text, den der Neustart mitnehmen muss
         f.seite.runJavaScript("(()=>{const e=document.querySelector('#editor');e.value+='\\nNOCH NICHT GESPEICHERT\\n';"
                               "e.dispatchEvent(new Event('input',{bubbles:true}));return true})()", 0, weiter)

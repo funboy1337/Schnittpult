@@ -27,7 +27,9 @@ const lesen = $("#lesen");
 const panel = $("#szenenpanel");
 
 // ------------------------------------------------------------ Hilfen
+let verlassen = false;  // Seite wird mit Zustimmung verworfen: nichts mehr schreiben, es könnte das nächste Projekt treffen
 async function api(methode, url, koerper) {
+  if (verlassen && methode !== "GET") throw new Error("Die Seite wird gerade verlassen.");
   const opt = { method: methode, headers: {} };
   if (koerper !== undefined) {
     opt.headers["Content-Type"] = "application/json";
@@ -249,10 +251,22 @@ async function kapitelOeffnen(datei, szeneId) {
     if (!szeneId) editor.scrollTop = 0;
     return anfang();
   }
-  let k;
-  try { k = await api("GET", "/api/kapitel/" + encodeURIComponent(datei)); } catch (e) { return toast(e.message, true); }
-  if (S.akt && S.akt !== datei) await kapitelVerlassen();  // während des Ladens weitergetippt
-  if (nr !== oeffnenNr) return;
+  // Was ab hier getippt würde, ginge beim Einsetzen des neuen Textes verloren
+  editor.readOnly = true;
+  try {
+    let k;
+    try { k = await api("GET", "/api/kapitel/" + encodeURIComponent(datei)); } catch (e) { return toast(e.message, true); }
+    if (S.akt && S.akt !== datei) await kapitelVerlassen();  // zwischen dem ersten Speichern und der Sperre getippt
+    if (nr !== oeffnenNr) return;
+    kapitelEinsetzen(k);
+  } finally {
+    if (nr === oeffnenNr) editor.readOnly = !S.akt;
+  }
+  anfang();
+  hierMelden();
+}
+
+function kapitelEinsetzen(k) {
   clearTimeout(speicherTimer);
   S.akt = k.datei;
   S.version = k.version;
@@ -261,15 +275,13 @@ async function kapitelOeffnen(datei, szeneId) {
   editor.scrollTop = 0;
   L.konflikt = L.geparkt = null; L.weg = false;
   verlaufNeu();
-  localStorage.setItem("schnittpult.kapitel", datei);
+  localStorage.setItem("schnittpult.kapitel", k.datei);
   kapitelListeZeichnen();
   leistenZeichnen();
   textGeaendert(true);
   speicherAnzeige("gespeichert");
-  const da = L.an && L.lage.kapitel.find((x) => x.datei === datei);
+  const da = L.an && L.lage.kapitel.find((x) => x.datei === k.datei);
   if (da && da.version !== k.version) reihe("kapitel", () => kapitelAbgleichen());
-  anfang();
-  hierMelden();
 }
 
 $("#neues-kapitel").addEventListener("click", async () => {
@@ -443,7 +455,7 @@ async function kapitelSichern() {
       S.gespeicherterText = text;
       L.geparkt = null;
       speicherAnzeige(editor.value === text ? "gespeichert" : "ungespeichert");
-      if (editor.value !== text) kapitelPlanen();
+      if (editor.value !== text) { kapitelPlanen(); if (L.an) entwurfPlanen(); }
       const k = S.kapitel.find((x) => x.datei === datei);
       const h = /^# (.+)$/m.exec(text);
       if (k && h && k.titel !== h[1].trim()) { k.titel = h[1].trim(); kapitelListeZeichnen(); }
@@ -496,10 +508,12 @@ async function vonHandSpeichern() {
   if (L.szeneKonflikt) return szeneEntscheiden();
 }
 window.addEventListener("beforeunload", (e) => {
+  if (verlassen) return;
   if ((kapitelOffen() && L.geparkt !== editor.value) || (szeneOffen && !(S.daten && L.szeneGeparkt === szenenKern(S.daten)))) { kapitelSpeichern(); szeneSpeichern(); e.preventDefault(); }
 });
 
 $("#szene-einfuegen").addEventListener("click", async () => {
+  if (editor.readOnly) return toast("Erst muss ein Kapitel geladen sein.", true);
   if (S.modus !== "edit") modusSetzen("edit");
   const ueb = await api("GET", "/api/uebersicht");
   const ids = ueb.kapitel.flatMap((k) => k.szenen.map((s) => s.id)).concat(S.szenen.map((s) => s.id));
@@ -513,6 +527,7 @@ $("#szene-einfuegen").addEventListener("click", async () => {
   const ziel = drin ? drin.ende + 1 : z;
   const pos = zeilen.slice(0, ziel).join("\n").length + (ziel > 0 ? 1 : 0);
   const block = `\n::: szene ${id} "Neue Szene"\nBILD: \nOFF: \n:::\n`;
+  if (editor.readOnly) return;
   editor.focus();
   editor.setSelectionRange(pos, pos);
   if (!document.execCommand("insertText", false, block)) editor.setRangeText(block, pos, pos, "end");
@@ -601,8 +616,10 @@ async function szeneWaehlen(sid) {
   const nr = ++ladeZaehler;
   const d = await api("GET", "/api/szene/" + encodeURIComponent(sid));
   if (nr !== ladeZaehler) return;
-  if (szeneOffen) await szeneVerlassen();  // während des Ladens noch etwas in der alten Szene geändert
-  if (nr !== ladeZaehler) return;
+  while (szeneOffen && S.daten) {  // während des Ladens oder Speicherns noch etwas in der alten Szene geändert
+    await szeneVerlassen();
+    if (nr !== ladeZaehler) return;
+  }
   S.daten = d;
   L.szeneKonflikt = null;
   panelZeichnen();
@@ -612,6 +629,7 @@ async function szeneWaehlen(sid) {
 function aktSzenenInfo() { return S.szenen.find((s) => s.id === S.aktSzene) || { id: S.aktSzene, titel: "", dauer: 0 }; }
 
 let szeneSpeicherTimer = null, szeneOffen = false;  // szeneOffen: es gibt ungespeicherte Änderungen
+let szeneUnterwegs = false, szeneGescheitert = false;  // wird gerade geschrieben; das letzte Schreiben schlug fehl
 function szenePlanen(pause) {
   clearTimeout(szeneSpeicherTimer);
   szeneSpeicherTimer = setTimeout(szeneSpeichern, pause ?? (L.an ? speicherPause("szene", 700) : 700));
@@ -635,12 +653,14 @@ async function szeneSichern() {
     if (!szeneOffen || !S.daten) return;
     const d = S.daten;
     szeneOffen = false;
+    szeneUnterwegs = true;
+    szeneGescheitert = false;
     try {
-      const r = await api("PUT", "/api/szene/" + encodeURIComponent(d.id), d);
+      const r = await api("PUT", "/api/szene/" + encodeURIComponent(d.id), d).finally(() => (szeneUnterwegs = false));
       geschrieben("szene");
       d.version = r.version;
       S.status[d.id] = { status: d.status, clips: d.clips.length };
-      if (szeneOffen) szenePlanen();
+      if (szeneOffen) { szenePlanen(); if (L.an) entwurfPlanen(); }
       else if (!kapitelOffen()) speicherAnzeige("gespeichert");
       return;
     } catch (e) {
@@ -656,7 +676,8 @@ async function szeneSichern() {
       } else {
         speicherAnzeige("Speichern fehlgeschlagen", "fehler");
         toast("Szene konnte nicht gespeichert werden: " + e.message, true);
-        if (L.an) { szeneOffen = true; szenePlanen(5000); }
+        szeneOffen = szeneGescheitert = true;
+        if (L.an) szenePlanen(5000);
       }
       return;
     }
@@ -1210,12 +1231,32 @@ async function schnittDialog() {
 }
 
 // ------------------------------------------------------------ Schnittstelle für die Desktop-App
+const offenerStand = () => JSON.stringify([editor.value, S.daten && szenenKern(S.daten)]);
+let abschlussNr = 0;
+/** Vor dem Schließen, Projektwechsel und Neuladen. true: Alles ist gespeichert, und die Seite nimmt nichts mehr an. */
+async function abschliessen() {
+  const nr = ++abschlussNr;
+  if (L.an) entwurfSenden();  // falls das Speichern hängt
+  let vorher;
+  do {
+    vorher = offenerStand();
+    await SP.speichern();
+    if (nr !== abschlussNr) return false;
+  } while (SP.istUngespeichert() && offenerStand() !== vorher);  // währenddessen weitergetippt
+  if (SP.istUngespeichert()) return false;
+  document.body.inert = true;
+  return true;
+}
+
 window.SP = {
+  abschliessen,
+  weiterarbeiten: () => { abschlussNr++; document.body.inert = false; },
+  verlassen: () => { verlassen = true; },
   ansicht: (n) => zeigeAnsicht(n),
   modus: (m) => modusSetzen(m || (S.modus === "edit" ? "lesen" : "edit")),
   speichern: async () => { await kapitelVerlassen(); await szeneVerlassen(true); },  // ohne Nachfrage, z. B. beim Schließen
   vonHand: vonHandSpeichern,
-  istUngespeichert: () => kapitelOffen() || szeneOffen || (L.an && L.lage.ueberschneidungen.length > 0),
+  istUngespeichert: () => kapitelOffen() || szeneOffen || szeneUnterwegs || (L.an && L.lage.ueberschneidungen.length > 0),
   rueckgaengig: (wiederholen) => rueckgaengig(wiederholen),
   live: () => liveDialog(),
   liveSetzen: (an) => liveSetzen({ an }),

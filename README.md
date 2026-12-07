@@ -258,6 +258,7 @@ Hinweise:
 | „Port 8765 ist belegt“ (nur Browser-Modus) | Das Schnittpult läuft schon in einem anderen Terminal, oder mit `--port 8766` starten. |
 | Video zeigt nur Ton oder ist schwarz | Der Browser kann den Codec nicht abspielen, z. B. ProRes, HEVC oder manche `.MTS`-Dateien. Dann eine kleine Vorschaudatei (Proxy) erzeugen und *die* zuordnen: `ffmpeg -i ORIGINAL.MOV -vf scale=1280:-2 -c:v libx264 -crf 26 -c:a aac material/roh/…/NAME_proxy.mp4` |
 | Windows: „… in einem anderen Programm geöffnet“ beim Speichern oder Exportieren | Die Datei ist z. B. in Excel offen. Dort schließen und noch einmal versuchen. |
+| Beim Schließen, Neuladen oder Projektwechsel erscheint „Nicht gespeichert“ | Das Speichern dauert ungewöhnlich lange oder klappt nicht, z. B. weil ein Netzlaufwerk fehlt. „Weiter warten“ oder „Noch einmal versuchen“ ist der sichere Weg. Bei „Trotzdem …“ bleibt mit Live-Abgleich der letzte Entwurf auf dem eigenen Rechner: *Datei → Gesicherte Fassungen*. |
 | Keine Vorschaubilder (Linux) | ffmpeg ist nicht installiert (siehe oben). Abspielen geht trotzdem. |
 | „↻ Datei kommt an“ bleibt stehen | Das Cloud-Programm hat eine Datei noch nicht vollständig übertragen. Dort nachsehen, ob es pausiert oder einen Fehler meldet. |
 | Änderungen anderer kommen nicht an | Steht oben rechts „● Live“? Dann liegt es am Cloud-Programm: Läuft es, und ist der Ordner auf beiden Rechnern fertig synchronisiert? |

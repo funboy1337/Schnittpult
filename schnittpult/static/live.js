@@ -49,9 +49,14 @@ function entwurfPlanen() {
   entwurfTimer ??= setTimeout(() => {
     entwurfTimer = null;
     if (!L.an) return;
-    if (kapitelOffen()) reihe("kapitel", async () => { if (kapitelOffen()) await api("POST", "/api/entwurf", { art: "kapitel", name: S.akt, inhalt: editor.value }); });
-    if (szeneOffen && S.daten) reihe("szene", async () => { if (szeneOffen && S.daten) await api("POST", "/api/entwurf", { art: "szene", name: S.daten.id, inhalt: S.daten }); });
+    entwurfSenden();
   }, ENTWURF);
+}
+// Nicht in der Reihe: Hängt dort das Speichern, wird der Entwurf erst recht gebraucht
+function entwurfSenden() {
+  const senden = (art, name, inhalt) => api("POST", "/api/entwurf", { art, name, inhalt }).catch((e) => console.warn("Entwurf:", e.message));
+  if (kapitelOffen()) senden("kapitel", S.akt, editor.value);
+  if (S.daten && (szeneOffen || szeneUnterwegs)) senden("szene", S.daten.id, S.daten);
 }
 
 // ------------------------------------------------------------ Rückgängig im Editor
@@ -100,6 +105,7 @@ function verlaufVerschieben(stapel, jetzt, danach, f) {  // f = {a, b, n}: [a, b
 }
 
 function verlaufSchritt(zurueck) {
+  if (editor.readOnly) return;
   const von = zurueck ? verlauf.zurueck : verlauf.vor, nach = zurueck ? verlauf.vor : verlauf.zurueck;
   const e = von.pop();
   if (!e) return;
@@ -298,11 +304,12 @@ async function szeneAbgleichen(wahl) {
 
 async function szeneVerlassen(bleibt = false) {
   await szeneSpeichern();
+  if (!L.an && !bleibt && szeneGescheitert) szeneOffen = false;  // wie in 1.2.0: gemeldet wurde es schon
   if (!L.an || !szeneOffen || !S.daten) return;
   const d = S.daten, kern = szenenKern(d);
   if (L.szeneGeparkt !== kern) await api("POST", "/api/parken", { art: "szene", name: d.id, version: d.version, inhalt: d });
   L.szeneGeparkt = kern;
-  if (!bleibt && S.daten === d) { szeneOffen = false; L.szeneKonflikt = null; }
+  if (!bleibt && S.daten === d && szenenKern(d) === kern) { szeneOffen = false; L.szeneKonflikt = null; }
 }
 
 /** Speichert Daten einer Szene, die gerade nicht im Panel offen ist. */

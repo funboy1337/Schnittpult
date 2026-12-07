@@ -28,6 +28,15 @@ def starten(f, aus: Path):
         ergebnis["schritte"].append({"schritt": name, "ok": bool(ok), "info": info})
         print(f"[selbsttest] {'OK ' if ok else 'FEHLER'} {name} {info}", flush=True)
 
+    def js_bis(code, fertig):
+        """Fragt ab, bis das Ergebnis passt, höchstens 60 s: Auf langsamen Rechnern sagt ein fester Zeitpunkt nichts aus."""
+        for _ in range(600):
+            r = yield ("js", code)
+            if fertig(r):
+                break
+            yield ("warte", 100)
+        return r
+
     def ablauf():
         # 1) Laden
         for _ in range(100):
@@ -74,11 +83,10 @@ def starten(f, aus: Path):
         # 4) Scroll-Sync
         r = yield ("js", "(()=>{const e=document.querySelector('#editor');e.blur();const d=document.querySelector('#hintergrund .sz[data-sid=S02]');"
                          "e.scrollTop=d.offsetTop-40;e.dispatchEvent(new Event('scroll'));return true})()")
-        yield ("warte", 900)
-        r = yield ("js", "document.querySelector('#szenenpanel .id').textContent")
+        r = yield from js_bis("document.querySelector('#szenenpanel .id').textContent", lambda r: r == "S02")
         notiere("Scroll-Sync Editor → Szenenpanel", r == "S02", r)
         yield ("js", "document.querySelector('#editor').scrollTop=0;document.querySelector('#editor').dispatchEvent(new Event('scroll'))")
-        yield ("warte", 900)
+        yield from js_bis("document.querySelector('#szenenpanel .id').textContent", lambda r: r == "S01")
 
         # 5) Video abspielen und spulen
         yield ("js", "[...document.querySelectorAll('.clip')].find(k=>k.textContent.includes('S01_zutaten_v2')).querySelector('.bild').click()")
@@ -91,8 +99,8 @@ def starten(f, aus: Path):
         r = yield ("js", "JSON.stringify({h264:KANN_H264, quelle:document.querySelector('.player video').currentSrc.replace(/^.*:\\d+/,'').split('?')[0]})")
         ergebnis["wiedergabe"] = json.loads(r) if r else None
         yield ("js", "(()=>{const v=document.querySelector('.player video');v.currentTime=4;v.play();return 1})()")
-        yield ("warte", 1600)
-        r = yield ("js", "(()=>{const v=document.querySelector('.player video');return JSON.stringify({t:v.currentTime,paused:v.paused,rs:v.readyState,w:v.videoWidth})})()")
+        r = yield from js_bis("(()=>{const v=document.querySelector('.player video');return JSON.stringify({t:v.currentTime,paused:v.paused,rs:v.readyState,w:v.videoWidth})})()",
+                              lambda r: r and json.loads(r)["t"] > 4.5)
         r = json.loads(r) if r else None
         notiere("Video spielt und spult " + json.dumps(ergebnis["wiedergabe"]), r and r["t"] > 4.5 and not r["paused"] and r["w"] > 0, json.dumps(r))
         yield ("bild", "3-video.png")
@@ -118,8 +126,7 @@ def starten(f, aus: Path):
         f.findChild(QAction, "pdf").trigger()
         yield ("warte", 3500)
         QTest.keyClick(f, Qt.Key.Key_E, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
-        yield ("warte", 1500)
-        r = yield ("js", "document.querySelector('#dialog').open && document.querySelectorAll('.schnitt-vorschau tbody tr').length")
+        r = yield from js_bis("document.querySelector('#dialog').open && document.querySelectorAll('.schnitt-vorschau tbody tr').length", bool)
         notiere("Strg+Umschalt+E öffnet Schnitt-Export-Dialog", r, f"{r} Zeilen")
         yield ("bild", "4-schnittexport.png")
         yield ("js", "document.querySelector('#dialog').close('abbrechen')")

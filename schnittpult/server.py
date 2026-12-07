@@ -748,6 +748,9 @@ class Handler(BaseHTTPRequestHandler):
         P = self.projekt
         try:
             body = self.koerper()
+            if pfad == "/api/entwurf" and P.live and P.live.an:
+                P.live.entwurf(body["art"], body.get("name"), body["inhalt"])
+                return self.json({"ok": True})
             with P.lock:
                 live = P.live if P.live and P.live.an else None
                 if pfad.startswith("/api/kapitel/"):
@@ -796,9 +799,6 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json(r)
                 if live and pfad == "/api/uebernommen":
                     live.uebernommen(body["art"], body.get("name"), body["version"], body.get("unveraendert"))
-                    return self.json({"ok": True})
-                if live and pfad == "/api/entwurf":
-                    live.entwurf(body["art"], body.get("name"), body["inhalt"])
                     return self.json({"ok": True})
                 if live and pfad == "/api/parken":
                     live.parken(body["art"], body.get("name"), body["version"], body["inhalt"])
@@ -926,14 +926,22 @@ def ist_projekt(wurzel: Path) -> bool:
 
 
 def projekt_wechseln(wurzel: Path):
-    projekt_schliessen()
+    projekt_schliessen(3)
     Handler.projekt = Projekt(wurzel).live_starten()
 
 
 @atexit.register
-def projekt_schliessen():
-    if Handler.projekt and Handler.projekt.live:
-        Handler.projekt.live.beenden()
+def projekt_schliessen(frist=None):
+    """frist: höchstens so viele Sekunden warten. Auf einem hängenden Laufwerk käme das Fenster sonst nie zu."""
+    live = Handler.projekt and Handler.projekt.live
+    if not live or live.abgemeldet:
+        return
+    live.abgemeldet = True
+    if frist is None:
+        return live.beenden()
+    t = threading.Thread(target=live.beenden, daemon=True)
+    t.start()
+    t.join(frist)
 
 
 def starte_server(wurzel: Path, port: int = 0, token: str | None = None):

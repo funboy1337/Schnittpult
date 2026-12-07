@@ -160,6 +160,7 @@ class Abgleich:
         self.wurzel = projekt.wurzel
         self.lock = projekt.lock
         self.neues = threading.Condition(self.lock)
+        self.entwurf_lock = threading.RLock()
         kennung = hashlib.sha1(str(self.wurzel).encode("utf-8", "surrogatepass")).hexdigest()[:16]
         daten = daten or plattform.daten_ordner()
         self.gedaechtnis = daten / "verlauf" / kennung
@@ -196,11 +197,11 @@ class Abgleich:
         self.anwesend_alt = []
         self.voll_um = -1e9
         self.wecker = threading.Event()
-        self.ende = False
+        self.ende = self.abgemeldet = False
         self.faden = None
         if self.e["an"]:
             self.pruefen(erstmals=True)
-            self._entwuerfe_retten()
+            self.entwuerfe_retten()
 
     @property
     def an(self) -> bool:
@@ -433,24 +434,28 @@ class Abgleich:
     def _entwurf(self, rel, text=None):
         """Ungespeicherter Stand eines geöffneten Kapitels oder einer Szene; None: ist erledigt."""
         p = self.sicherungen / f"offen_{Path(rel).name}"
-        if text is None:
-            p.unlink(missing_ok=True)
-        else:
+        with self.entwurf_lock:
+            if text is None:
+                return p.unlink(missing_ok=True)
             self.sicherungen.mkdir(parents=True, exist_ok=True)
-            p.write_text(text, "utf-8", newline="\n")
+            plattform.sicher_schreiben(p, text.encode("utf-8"))
 
     def entwurf(self, art, name, inhalt):
-        with self.lock:
-            rel = self._rel(art, name)
-            self._entwurf(rel, self._in_text(rel, inhalt))
+        """Ohne self.lock: Hängt gerade ein Schreiben im Projektordner, wird der Entwurf erst recht gebraucht."""
+        rel = self._rel(art, name)
+        text = self._in_text(rel, inhalt)
+        with self.entwurf_lock:
+            s = self.stand.get(rel)
+            gleich = s and self._vergleichstext(rel, s["text"]) == self._vergleichstext(rel, text)
+            self._entwurf(rel, None if gleich else text)  # gleich: vom Speichern überholt
 
-    def _entwuerfe_retten(self):
-        """Liegt beim Start noch ein Entwurf da, wurde das Programm nicht sauber beendet."""
+    def entwuerfe_retten(self):
+        """Liegt beim Start noch ein Entwurf da, wurde das Programm nicht sauber beendet. Auch vor einem erzwungenen Neuladen."""
         for p in sorted(self.sicherungen.glob("offen_*")):
             name = p.name[len("offen_"):]
             try:
                 text = p.read_text("utf-8")
-                if not any(Path(rel).name == name and s["text"] == text for rel, s in self.stand.items()):
+                if not any(Path(rel).name == name and s["text"] == text for rel, s in list(self.stand.items())):
                     self.sichern(name, text, "_nicht-gespeichert")
                     self._hinweis(f"Von {Path(name).stem} gibt es noch einen nicht gespeicherten Stand: Datei → Gesicherte Fassungen.")
                 p.unlink()

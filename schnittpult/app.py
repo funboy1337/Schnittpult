@@ -8,6 +8,7 @@ import json
 import os
 import secrets
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -36,6 +37,10 @@ KONFIG = plattform.konfig_ordner() / "einstellungen.json"
 BEVORZUGTER_PORT = 47615
 UPDATE_ERSTMALS = 5_000  # ms nach dem Start
 UPDATE_ABSTAND = 4 * 3600 * 1000
+HINWEIS_NACH, FRAGE_NACH = 1_000, 15_000  # ms, wenn das Speichern vor dem Schließen dauert
+# Ohne SP ist die Seite noch nicht geladen. Bis dahin ist das Textfeld gesperrt, es kann also nichts verloren gehen.
+ABSCHLIESSEN = "window.SP ? SP.abschliessen() : !document.querySelector('#editor:not([readonly])')"
+WEITERARBEITEN = "window.SP && SP.weiterarbeiten()"
 WA = QWebEnginePage.WebAction
 NICHT_IM_KONTEXTMENUE = {
     WA.Back, WA.Forward, WA.Reload, WA.ReloadAndBypassCache, WA.Stop, WA.ViewSource, WA.SavePage,
@@ -67,6 +72,9 @@ class Seite(QWebEnginePage):
     def __init__(self, profil, fenster):
         super().__init__(profil, fenster)
         self.fenster = fenster
+        self.abgestuerzt = False
+        self.renderProcessTerminated.connect(lambda *_: setattr(self, "abgestuerzt", True))
+        self.loadStarted.connect(lambda: setattr(self, "abgestuerzt", False))
 
     def acceptNavigationRequest(self, url, art, hauptframe):
         # Fremde Links im normalen Browser öffnen, nie im Programmfenster
@@ -286,6 +294,7 @@ class Hauptfenster(QMainWindow):
         self.token = secrets.token_urlsafe(24)
         self.wurzel: Path | None = None
         self.schliessen_ok = False
+        self.sichert = False  # erst_speichern() läuft
         self.testziel: Path | None = None  # nur Selbsttest: Exporte ohne Dialog hierhin
         self.downloads = []
 
@@ -491,7 +500,7 @@ class Hauptfenster(QMainWindow):
             self.seite.setUrl(QUrl(self.basis() + "/"))
 
         if self.server is not None:
-            self.js_warten("SP.speichern()", lambda *_: weiter())
+            self.erst_speichern("wechseln", weiter)
         else:
             weiter()
         return True
@@ -649,7 +658,13 @@ class Hauptfenster(QMainWindow):
             self.showNormal()
 
     def neu_laden(self):
-        self.js_warten("SP.speichern()", lambda *_: self.seite.triggerAction(WA.Reload))
+        def laden():
+            live = server.Handler.projekt.live
+            if live.an:  # ein liegen gebliebener Entwurf würde sonst beim nächsten Speichern ersetzt
+                live.entwuerfe_retten()
+            self.seite.setUrl(QUrl(self.basis() + "/"))
+        if self.server:
+            self.erst_speichern("neu laden", laden)
 
     def anleitung(self):
         for kandidat in (HIER.parent / "README.md", HIER / "README.md"):
@@ -676,25 +691,177 @@ class Hauptfenster(QMainWindow):
                           f"<p>Einstellungen: {KONFIG}</p>")
 
     def js_warten(self, ausdruck, rueckruf, frist=4.0):
-        """Führt einen (evtl. asynchronen) JS-Ausdruck aus und ruft rueckruf(ok, wert) auf."""
+        """Führt einen (evtl. asynchronen) JS-Ausdruck aus und ruft rueckruf(ok, wert) auf; ohne frist wartet es unbegrenzt.
+
+        Eine hängende Seite ruft gar nicht zurück, deshalb läuft die Frist hier und nicht in der Antwort.
+        Gibt eine Funktion zurück, die das Warten beendet.
+        """
         marke = "__sp_" + secrets.token_hex(4)
-        self.seite.runJavaScript(
-            f"window.{marke}=null; try{{Promise.resolve(({ausdruck})).then(v=>window.{marke}={{ok:true,v:v===undefined?null:v}},"
-            f"e=>window.{marke}={{ok:false,v:String(e)}})}}catch(e){{window.{marke}={{ok:false,v:String(e)}}}}")
-        ende = time.monotonic() + frist
+        start = (f"window.{marke}=null; try{{Promise.resolve(({ausdruck})).then(v=>window.{marke}={{ok:true,v:v===undefined?null:v}},"
+                 f"e=>window.{marke}={{ok:false,v:String(e)}})}}catch(e){{window.{marke}={{ok:false,v:String(e)}}}}")
+        ende = None if frist is None else time.monotonic() + frist
+        uhr = QTimer(self)
+        gefragt, vorbei = 0.0, False
+
+        def stoppen():
+            nonlocal vorbei
+            if not vorbei:
+                vorbei = True
+                uhr.stop()
+                uhr.deleteLater()
+
+        def fertig(ok, wert):
+            stoppen()
+            rueckruf(ok, wert)
+
+        def antwort(r):
+            nonlocal gefragt
+            gefragt = 0.0
+            if vorbei:
+                return
+            if r == "neu":  # inzwischen wurde eine andere Seite geladen
+                self.seite.runJavaScript(start)
+            elif r:
+                r = json.loads(r)
+                fertig(r["ok"], r.get("v"))
 
         def pruefen():
-            def antwort(r):
-                if r:
-                    r = json.loads(r)
-                    rueckruf(r["ok"], r.get("v"))
-                elif time.monotonic() > ende:
-                    rueckruf(False, "Zeitüberschreitung")
+            nonlocal gefragt
+            jetzt = time.monotonic()
+            if ende is not None and jetzt > ende:
+                return fertig(False, "Zeitüberschreitung")
+            if jetzt - gefragt > 1:  # beim Seitenwechsel gehen Antworten verloren
+                gefragt = jetzt
+                # als JSON-Text: PySide gibt für JavaScript-Objekte nur einen leeren Text zurück
+                self.seite.runJavaScript(f"window.{marke} ? JSON.stringify(window.{marke}) : window.{marke} === null ? '' : 'neu'",
+                                         0, antwort)
+        self.seite.runJavaScript(start)
+        uhr.timeout.connect(pruefen)
+        uhr.start(50)
+        return stoppen
+
+    def erst_speichern(self, was, weiter):
+        """Ruft weiter() erst auf, wenn die Oberfläche bestätigt hat, dass alles gespeichert ist, oder wenn der Mensch
+        vor dem Bildschirm ausdrücklich darauf verzichtet. was: „schließen“, „wechseln“ oder „neu laden“."""
+        if self.sichert:
+            return
+        self.sichert = True
+        box, hinweis = None, False
+        uhr = QTimer(self)  # dauert es, erst einen Hinweis zeigen, dann nachfragen
+        uhr.setSingleShot(True)
+        stoppen = lambda: None  # noqa: E731
+
+        def aufraeumen():
+            nonlocal box
+            stoppen()
+            uhr.stop()
+            uhr.deleteLater()
+            self.statusBar().hide()
+            if box:
+                b, box = box, None
+                b.done(0)
+                b.deleteLater()
+            self.sichert = False
+
+        def los():
+            aufraeumen()
+            try:
+                weiter()
+            except BaseException:
+                self.js(WEITERARBEITEN)
+                raise
+
+        def bleiben():
+            aufraeumen()
+            self.updates.neustart = False
+            self.js(WEITERARBEITEN)
+
+        def versuchen():
+            nonlocal stoppen, hinweis
+            stoppen()
+            hinweis = False
+            self.statusBar().hide()
+            if self.seite.abgestuerzt:
+                return fragen("Die Oberfläche ist abgestürzt.", False)
+            stoppen = self.js_warten(ABSCHLIESSEN, antwort, None)
+            uhr.start(HINWEIS_NACH)
+
+        def antwort(ok, wert):
+            if ok and wert is True:
+                return los()
+            uhr.stop()
+            fragen("Einige Änderungen konnten nicht gespeichert werden.", False)
+
+        def dauert():
+            nonlocal hinweis
+            if not hinweis:
+                hinweis = True
+                self.statusBar().showMessage("Es wird noch gespeichert …")
+                self.statusBar().show()
+                return uhr.start(FRAGE_NACH - HINWEIS_NACH)
+            fragen("Es ist noch nicht alles gespeichert. Vielleicht ist der Projektordner gerade langsam oder nicht erreichbar.", True)
+
+        def fragen(grund, laeuft_noch):
+            nonlocal box
+            if self.updates.neustart:  # für ein Update nie Text riskieren
+                bleiben()
+                QMessageBox.warning(self, "Nicht gespeichert", "Es konnte nicht alles gespeichert werden. "
+                                    "Das Schnittpult bleibt deshalb offen, das Update wartet.")
+                return
+            if box:
+                box.hide()
+                box.deleteLater()
+            box = b = QMessageBox(QMessageBox.Icon.Warning, "Nicht gespeichert", grund, parent=self)
+            live = server.Handler.projekt and server.Handler.projekt.live
+            b.setInformativeText("Der letzte Entwurf bleibt auf diesem Rechner erhalten: Datei → Gesicherte Fassungen."
+                                 if live and live.e["an"] else "Nicht gespeicherte Änderungen gehen sonst verloren.")
+            nochmal = b.addButton("Weiter warten" if laeuft_noch else "Noch einmal versuchen", QMessageBox.ButtonRole.AcceptRole)
+            trotzdem = b.addButton(f"Trotzdem {was}", QMessageBox.ButtonRole.DestructiveRole)
+            zurueck = b.addButton("Abbrechen", QMessageBox.ButtonRole.RejectRole)
+            b.setDefaultButton(nochmal)
+            b.setEscapeButton(zurueck)
+
+            def geklickt(knopf):
+                nonlocal box
+                if box is not b:
+                    return
+                if knopf is trotzdem:
+                    stoppen()
+                    uhr.stop()
+                    self.seite_verwerfen(los)
+                elif knopf is nochmal:
+                    box = None
+                    b.deleteLater()
+                    uhr.start(FRAGE_NACH) if laeuft_noch else versuchen()
                 else:
-                    QTimer.singleShot(80, pruefen)
-            # als JSON-Text: PySide gibt für JavaScript-Objekte nur einen leeren Text zurück
-            self.seite.runJavaScript(f"window.{marke} ? JSON.stringify(window.{marke}) : ''", 0, antwort)
-        QTimer.singleShot(50, pruefen)
+                    bleiben()
+            b.buttonClicked.connect(geklickt)
+            b.open()  # wartet nicht: Wird das Speichern doch noch fertig, geht es von selbst weiter
+        uhr.timeout.connect(dauert)
+        versuchen()
+
+    def seite_verwerfen(self, weiter):
+        """Die alte Seite darf nichts mehr schreiben. Antwortet sie nicht, wird ihr Prozess beendet, sonst bliebe sie stehen."""
+        ende = time.monotonic() + 5
+
+        def warten():  # erst laden, wenn der alte Prozess wirklich weg ist
+            if self.seite.abgestuerzt or time.monotonic() > ende:
+                return weiter()
+            QTimer.singleShot(50, warten)
+
+        def antwort(ok, _):
+            if ok:
+                return weiter()
+            pid = self.seite.renderProcessPid()
+            if pid > 0:
+                try:
+                    os.kill(pid, signal.SIGTERM if plattform.WINDOWS else signal.SIGKILL)
+                except OSError:
+                    pass
+            warten()
+        if self.seite.abgestuerzt:
+            return weiter()
+        self.js_warten("window.SP && SP.verlassen()", antwort, 1.5)
 
     def closeEvent(self, ev):
         if self.schliessen_ok or self.server is None:
@@ -705,22 +872,11 @@ class Hauptfenster(QMainWindow):
             return
         ev.ignore()
 
-        def gespeichert(ok, _):
-            def pruefen(ok2, offen):
-                if self.updates.neustart and (offen or not ok2):  # für ein Update nie Text riskieren
-                    self.updates.neustart = False
-                    QMessageBox.warning(self, "Nicht gespeichert", "Es konnte nicht alles gespeichert werden. "
-                                        "Das Schnittpult bleibt deshalb offen, das Update wartet.")
-                    return
-                if ok2 and offen and QMessageBox.question(
-                        self, "Nicht gespeichert",
-                        "Einige Änderungen konnten nicht gespeichert werden. Trotzdem schließen?") != QMessageBox.StandardButton.Yes:
-                    return
-                self.schliessen_ok = True
-                server.projekt_schliessen()
-                self.close()
-            self.js_warten("SP.istUngespeichert()", pruefen, 2.0)
-        self.js_warten("SP.speichern()", gespeichert, 4.0)
+        def zu():
+            self.schliessen_ok = True
+            server.projekt_schliessen(3)
+            self.close()
+        self.erst_speichern("schließen", zu)
 
     def beispiel_oeffnen(self):
         """Arbeitet auf einer Kopie in „Dokumente“, damit die Vorlage erhalten bleibt."""
