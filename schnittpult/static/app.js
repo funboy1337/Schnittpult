@@ -263,6 +263,11 @@ async function kapitelOeffnen(datei, szeneId) {
       toast("Speichern fehlgeschlagen. Das Kapitel bleibt offen, damit dein Text nicht verloren geht.", true);
       return false;
     }
+    if (!L.an && S.akt !== datei) {  // dasselbe für die offene Szene
+      await szeneSpeichern();
+      if (nr !== oeffnenNr) return;
+      if (szeneHalten()) { kapitelListeZeichnen(); return false; }
+    }
     kapitelEinsetzen(k);
   } finally {
     if (nr === oeffnenNr) editor.readOnly = !S.akt;
@@ -402,7 +407,7 @@ function szeneBeiZeile(z) {
 
 function szeneAmCursor() {
   const s = szeneBeiZeile(zeileAmCursor());
-  if (s && s.id !== S.aktSzene) szeneWaehlen(s.id);
+  if (s && s.id !== S.aktSzene) szeneFolgen(s.id);
 }
 
 function szeneAmScroll() {
@@ -414,14 +419,14 @@ function szeneAmScroll() {
   if (cs && document.activeElement === editor) {
     const d = blk.find((b) => b.dataset.sid === cs.id);
     if (d && d.offsetTop < unten && d.offsetTop + d.offsetHeight > oben) {
-      if (cs.id !== S.aktSzene) szeneWaehlen(cs.id);
+      if (cs.id !== S.aktSzene) szeneFolgen(cs.id);
       return;
     }
   }
   const y = oben + editor.clientHeight * 0.3;
   let treffer = blk[0];
   for (const b of blk) if (b.offsetTop <= y) treffer = b;
-  if (treffer.dataset.sid !== S.aktSzene) szeneWaehlen(treffer.dataset.sid);
+  if (treffer.dataset.sid !== S.aktSzene) szeneFolgen(treffer.dataset.sid);
 }
 
 function springeZuSzene(sid) {
@@ -570,7 +575,7 @@ lesen.addEventListener("scroll", () => {
   const y = lesen.scrollTop + lesen.clientHeight * 0.3;
   let t = sek[0];
   for (const s of sek) if (s.offsetTop <= y) t = s;
-  if (t.dataset.sid !== S.aktSzene) szeneWaehlen(t.dataset.sid);
+  if (t.dataset.sid !== S.aktSzene) szeneFolgen(t.dataset.sid);
 });
 lesen.addEventListener("click", (e) => {
   const k = e.target.closest(".szene");
@@ -601,16 +606,31 @@ lesen.addEventListener("dblclick", (e) => {
 
 // ------------------------------------------------------------ Szenenpanel
 let ladeZaehler = 0, wahlZaehler = 0;
+function szeneMarkieren(sid) {
+  S.aktSzene = sid;
+  $$(".sz", hintergrund).forEach((d) => d.classList.toggle("aktiv", d.dataset.sid === sid));
+  $$(".szene", lesen).forEach((d) => d.classList.toggle("aktiv", d.dataset.sid === sid));
+  $$("#szenenliste li").forEach((li) => li.classList.toggle("aktiv", li.dataset.sid === sid));
+}
+/** Ohne Live-Abgleich gibt es keinen Entwurf: Was sich nicht speichern ließ, bleibt offen. */
+const szeneHaengt = () => !L.an && szeneOffen && szeneGescheitert > 0 && !!S.daten;
+function szeneHalten() {  // true: nicht wechseln
+  if (!szeneHaengt()) return false;
+  szeneMarkieren(S.daten.id);
+  toast(`Speichern fehlgeschlagen. Szene ${S.daten.id} bleibt offen, damit deine Änderung nicht verloren geht.`, true);
+  return true;
+}
+/** Cursor oder Scrollen ist in einer anderen Szene angekommen. Nach einem Fehler nicht bei jedem Schritt neu versuchen. */
+function szeneFolgen(sid) {
+  if (!szeneHaengt() || performance.now() - szeneGescheitert > 5000) szeneWaehlen(sid);
+}
 async function szeneWaehlen(sid) {
   if (sid === S.aktSzene && S.daten && S.daten.id === sid) return;
   const wunsch = ++wahlZaehler;
   await szeneVerlassen();
-  if (wunsch !== wahlZaehler) return;
-  S.aktSzene = sid;
+  if (wunsch !== wahlZaehler || szeneHalten()) return;
+  szeneMarkieren(sid);
   hierMelden();
-  $$(".sz", hintergrund).forEach((d) => d.classList.toggle("aktiv", d.dataset.sid === sid));
-  $$(".szene", lesen).forEach((d) => d.classList.toggle("aktiv", d.dataset.sid === sid));
-  $$("#szenenliste li").forEach((li) => li.classList.toggle("aktiv", li.dataset.sid === sid));
   S.offenePlayer.clear();
   if (!sid) {
     ladeZaehler++;
@@ -623,7 +643,7 @@ async function szeneWaehlen(sid) {
   if (nr !== ladeZaehler) return;
   while (szeneOffen && S.daten) {  // während des Ladens oder Speicherns noch etwas in der alten Szene geändert
     await szeneVerlassen();
-    if (nr !== ladeZaehler) return;
+    if (nr !== ladeZaehler || szeneHalten()) return;
   }
   S.daten = d;
   L.szeneKonflikt = null;
@@ -634,7 +654,7 @@ async function szeneWaehlen(sid) {
 function aktSzenenInfo() { return S.szenen.find((s) => s.id === S.aktSzene) || { id: S.aktSzene, titel: "", dauer: 0 }; }
 
 let szeneSpeicherTimer = null, szeneOffen = false;  // szeneOffen: es gibt ungespeicherte Änderungen
-let szeneUnterwegs = false, szeneGescheitert = false;  // wird gerade geschrieben; das letzte Schreiben schlug fehl
+let szeneUnterwegs = false, szeneGescheitert = 0;  // wird gerade geschrieben; wann das letzte Schreiben fehlschlug, sonst 0
 function szenePlanen(pause) {
   clearTimeout(szeneSpeicherTimer);
   szeneSpeicherTimer = setTimeout(szeneSpeichern, pause ?? (L.an ? speicherPause("szene", 700) : 700));
@@ -659,7 +679,7 @@ async function szeneSichern() {
     const d = S.daten;
     szeneOffen = false;
     szeneUnterwegs = true;
-    szeneGescheitert = false;
+    szeneGescheitert = 0;
     try {
       const r = await api("PUT", "/api/szene/" + encodeURIComponent(d.id), d).finally(() => (szeneUnterwegs = false));
       geschrieben("szene");
@@ -681,7 +701,8 @@ async function szeneSichern() {
       } else {
         speicherAnzeige("Speichern fehlgeschlagen", "fehler");
         toast("Szene konnte nicht gespeichert werden: " + e.message, true);
-        szeneOffen = szeneGescheitert = true;
+        szeneOffen = true;
+        szeneGescheitert = performance.now();
         if (L.an) szenePlanen(5000);
       }
       return;
@@ -1091,6 +1112,10 @@ async function scanZeichnen() {
     const sid = $(".sz-wahl", box).value;
     if (!sid) return toast("Bitte erst eine Szene wählen.", true);
     const art = $(".art", box).value;
+    if (S.daten && S.daten.id === sid) {  // wird danach neu geladen
+      await szeneSpeichern();
+      if (szeneOffen) return toast(`In ${sid} gibt es ungespeicherte Änderungen. Bitte erst dort speichern.`, true);
+    }
     const d = await api("GET", "/api/szene/" + encodeURIComponent(sid));
     d.clips.push({ id: neueId(), pfad: n.pfad, art, version: art === "bearbeitet" ? Number($(".version", box).value) || 1 : null, kommentare: [] });
     d.clips.forEach((c) => Object.keys(c).filter((k) => k.startsWith("_")).forEach((k) => delete c[k]));

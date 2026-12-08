@@ -84,6 +84,21 @@ class Beenden(unittest.TestCase):
         self.assertTrue("WICHTIG" in eins and "NOCHWAS" in eins)
         self.assertIn("DANACH", zwei)
 
+    def test_szenenwechsel_ohne_live_wenn_speichern_scheitert(self):
+        """Szene angeklickt, Cursor bewegt, Ansicht oder Kapitel gewechselt, beim Laden der nächsten Szene getippt."""
+        for fall, kapitel in (("szene_klick", "01-zutaten.md"), ("szene_kapitel", "02-teig.md"), ("szene_beim_laden", "01-zutaten.md"),
+                              ("szene_zuordnen", "01-zutaten.md")):
+            with self.subTest(fall):
+                e = self.fahren(fall, live=False)
+                bleibt = [w for was, w in self.gesehen if was == "bleibt"]
+                self.assertTrue(bleibt and e.get("zuordnen", True))
+                self.assertEqual(bleibt, [["S01", "S01", "01-zutaten.md", True]] * len(bleibt))
+                self.assertEqual(e["danach"][2], kapitel)
+                self.assertNotEqual(e["danach"][0], "S01")
+                self.assertEqual(e["danach"][0], e["danach"][1])
+                da = (self.projekt / "szenen/S01.json").read_text("utf-8")
+                self.assertTrue("WICHTIG" in da and "NOCHWAS" in da, da)
+
     def test_schliessen_vor_dem_laden(self):
         self.assertNotIn(("frage", True), self.fahren("vor_dem_laden").items())
 

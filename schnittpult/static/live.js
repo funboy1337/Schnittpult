@@ -304,7 +304,6 @@ async function szeneAbgleichen(wahl) {
 
 async function szeneVerlassen(bleibt = false) {
   await szeneSpeichern();
-  if (!L.an && !bleibt && szeneGescheitert) szeneOffen = false;  // wie in 1.2.0: gemeldet wurde es schon
   if (!L.an || !szeneOffen || !S.daten) return;
   const d = S.daten, kern = szenenKern(d);
   if (L.szeneGeparkt !== kern) await api("POST", "/api/parken", { art: "szene", name: d.id, version: d.version, inhalt: d });

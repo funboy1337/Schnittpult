@@ -34,7 +34,7 @@ def get(h):
 
 def ersetzen_gestoert(quelle, ziel, *a, **k):
     if Path(projekt) in Path(ziel).parents and Path(ziel).parent.name in ("skript", "szenen"):
-        if schreiben["art"] == "kaputt":
+        if schreiben["art"] == "kaputt" and schreiben.get("nur", b"") in Path(quelle).read_bytes():
             Path(quelle).unlink()
             raise PermissionError(13, "gesperrt")
         if schreiben["art"] == "haengt":
@@ -164,6 +164,71 @@ class Ablauf:
                 melde("angenommen", f"W{i}X")
         schreiben["sekunden"] = 0
         yield "warte", 2
+        self.f.close()
+
+    def szene_scheitert(self, *wege):
+        """Notiz lässt sich nicht speichern, dann wird auf verschiedenen Wegen gewechselt."""
+        yield from self.geladen()
+        schreiben["art"] = "kaputt"
+        yield "js", "($('.notiz', panel).focus(), 1)"
+        yield from self.tippen("WICHTIG")
+        for weg in wege:
+            yield "js", f"({weg}, 1)"
+            yield "warte", 2
+            melde("bleibt", (yield "js", "[S.daten.id, S.aktSzene, S.akt, $('.notiz', panel).value.includes('WICHTIG')]"))
+        yield "js", "($('.notiz', panel).focus(), 1)"
+        yield from self.tippen("NOCHWAS")
+        schreiben["art"] = "normal"
+        yield "js", f"({wege[0]}, 1)"
+        yield "warte", 2
+        melde("danach", (yield "js", "[S.daten.id, S.aktSzene, S.akt]"))
+        self.f.close()
+
+    def szene_klick(self):
+        return self.szene_scheitert("$('#szenenliste li[data-sid=S02]').click()", "zeigeAnsicht('skript')",
+                                    "(editor.focus(), editor.setSelectionRange(editor.value.indexOf('szene S02') + 20, "
+                                    "editor.value.indexOf('szene S02') + 20), szeneAmCursor())")
+
+    def szene_kapitel(self):
+        return self.szene_scheitert("$('#kapitelliste li[data-datei=\"02-teig.md\"]').click()")
+
+    def szene_zuordnen(self):
+        (Path(projekt) / "material/roh").mkdir(parents=True, exist_ok=True)
+        (Path(projekt) / "material/roh/neu.mp4").write_bytes(b"x")
+        yield from self.geladen()
+        schreiben["art"] = "kaputt"
+        yield "js", "($('.notiz', panel).focus(), 1)"
+        yield from self.tippen("WICHTIGNOCHWAS")
+        yield "js", "(zeigeAnsicht('scan'), 1)"
+        yield "warte", 2
+        schreiben["nur"] = b"WICHTIG"  # das Speichern der Notiz scheitert weiter, das Zuordnen ginge
+        melde("zuordnen", (yield "js", "(() => { const b = $('#ansicht-scan .zuordnen'); if (!b) return false; "
+                                       "$('.sz-wahl', b.closest('.scan-eintrag')).value = 'S01'; b.click(); return true; })()"))
+        yield "warte", 2
+        melde("bleibt", (yield "js", "[S.daten && S.daten.id, S.aktSzene, S.akt, !!S.daten && S.daten.notiz.includes('WICHTIG')]"))
+        schreiben["art"] = "normal"
+        yield "js", "(zeigeAnsicht('skript'), 1)"
+        yield "warte", 1
+        yield "js", "(szeneWaehlen('S02'), 1)"
+        yield "warte", 2
+        melde("danach", (yield "js", "[S.daten.id, S.aktSzene, S.akt]"))
+        self.f.close()
+
+    def szene_beim_laden(self):
+        yield from self.geladen()
+        bremse["/api/szene/S02"] = 2
+        yield "js", "(szeneWaehlen('S02'), 1)"
+        yield "warte", 0.5
+        schreiben["art"] = "kaputt"
+        yield "js", "($('.notiz', panel).focus(), 1)"
+        yield from self.tippen("WICHTIGNOCHWAS")
+        yield "warte", 3
+        melde("bleibt", (yield "js", "[S.daten.id, S.aktSzene, S.akt, $('.notiz', panel).value.includes('WICHTIG')]"))
+        schreiben["art"] = "normal"
+        bremse.clear()
+        yield "js", "(szeneWaehlen('S02'), 1)"
+        yield "warte", 2
+        melde("danach", (yield "js", "[S.daten.id, S.aktSzene, S.akt]"))
         self.f.close()
 
     def vor_dem_laden(self):
