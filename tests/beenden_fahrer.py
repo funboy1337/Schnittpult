@@ -376,6 +376,31 @@ class Ablauf:
         da = yield "bis", lambda: self.f.kopierfrage and self.f.kopierfrage.isVisible(), 8
         melde("frage", bool(da))
 
+    def klick_vor_dialogende(self):
+        """„Einfügen“ geklickt, und das Schließen kommt noch vor dem close-Ereignis des Dialogs (schneller Rechner).
+        Im selben JavaScript-Lauf: Klick, nur Mikroaufgaben abwarten (das close-Ereignis kann so nicht dazwischen),
+        dann SP.abschliessen() wie beim Schließen. Danach muss der Server den Auftrag kennen."""
+        yield from self.geladen()
+        einfuegen.BREMSE = 0.25
+        self.ablegen([self.aussen("knapp.mp4", 14)])
+        for _ in range(100):
+            if (yield "js", "document.querySelector('#dialog').open && !!document.querySelector('#dialog select[name=szene]')"):
+                break
+            yield "warte", 0.05
+        yield "js", ("(window.__fertig = false, (async () => { const alt = E.senden;"
+                     " document.querySelector('#dialog button[value=ok]').click();"
+                     " for (let i = 0; i < 50; i++) await null; window.__unterwegs = E.senden !== alt;"
+                     " await SP.abschliessen(); window.__fertig = true; })(), 1)")
+        for _ in range(200):
+            if (yield "js", "window.__fertig === true"):
+                break
+            yield "warte", 0.05
+        melde("auftrag bekannt", bool(server.Handler.projekt.kopiert_gerade()))
+        melde("sofort unterwegs", (yield "js", "window.__unterwegs === true"))
+        yield "js", "(document.body.inert = false, 1)"
+        yield from self.bis_angehaengt(25)
+        self.f.close()
+
     def kopieren_schliessen_warten(self):
         return self.kopieren_frage("schliessen", "warten")
 

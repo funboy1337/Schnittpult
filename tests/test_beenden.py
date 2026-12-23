@@ -157,6 +157,13 @@ class Beenden(unittest.TestCase):
         self.assertIn("material/roh/sofort.mp4", self.clips(), hinweis)  # zuerst: ging der Auftrag verloren?
         self.assertTrue(e.get("frage"), hinweis)
 
+    def test_schliessen_vor_dem_dialogende(self):
+        """Der Klick auf „Einfügen“ zählt sofort, nicht erst mit dem späteren close-Ereignis des Dialogs."""
+        e = self.fahren("klick_vor_dialogende")
+        self.assertTrue(e["sofort unterwegs"], "Der Auftrag wartet auf das close-Ereignis des Dialogs")
+        self.assertTrue(e["auftrag bekannt"], self.log[-3000:])
+        self.assertIn("material/roh/knapp.mp4", self.clips())
+
     def test_kopieren_waehrend_wechsel_und_neuladen(self):
         e = self.fahren("kopieren_unterwegs_wechseln", live=False)
         self.assertTrue(e["laeuft noch"])

@@ -63,7 +63,18 @@ function dialog(titel, inhaltHtml, knoepfe = [["ok", "OK", "primaer"]], vorberei
     <div class="dialog-knoepfe">${knoepfe.map(([w, t, k]) => `<button value="${w}" class="${k || ""}">${esc(t)}</button>`).join("")}</div>`;
   if (vorbereiten) vorbereiten(f);
   return new Promise((res) => {
-    d.onclose = () => res({ wert: d.returnValue, form: f });
+    let fertig = false;
+    const ende = (wert) => { if (!fertig) { fertig = true; res({ wert, form: f }); } };
+    // Ein Klick zählt sofort. Das close-Ereignis kommt erst später; wer währenddessen schließt (Fenster zu),
+    // muss schon wissen, was gewählt wurde, z. B. dass ein Einfüge-Auftrag unterwegs ist.
+    f.querySelectorAll(".dialog-knoepfe button").forEach((b) => b.addEventListener("click", (ev) => {
+      if (!f.checkValidity()) return;  // dann zeigt der Browser, was fehlt, und der Dialog bleibt offen
+      ev.preventDefault();
+      d.close(b.value);
+      ende(b.value);
+    }));
+    // Esc. Ein verspätetes close-Ereignis, während schon der nächste Dialog offen ist, gilt nicht.
+    d.onclose = () => { if (!d.open) ende(d.returnValue); };
     d.returnValue = "";
     d.showModal();
     const erstes = f.querySelector("input, select, textarea");
