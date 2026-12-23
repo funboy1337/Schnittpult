@@ -748,7 +748,7 @@ function panelHtml() {
 function clipHtml(c) {
   const fehlt = c._vorhanden === false;
   const i = c._info || {};
-  const meta = [i.dauer ? dauerText(i.dauer) + " min" : null, i.breite ? `${i.breite}×${i.hoehe}` : null, i.fps ? i.fps + " fps" : null, i.codec].filter(Boolean).join(" · ");
+  const meta = [i.nur_online ? "☁ nur online, wird beim Abspielen geladen" : null, i.dauer ? dauerText(i.dauer) + " min" : null, i.breite ? `${i.breite}×${i.hoehe}` : null, i.fps ? i.fps + " fps" : null, i.codec].filter(Boolean).join(" · ");
   const bild = fehlt || istAudio(c.pfad) ? "ohne" : "";
   const komm = (c.kommentare || []).slice().sort((a, b) => a.t - b.t);
   return `<div class="clip art-${c.art === "bearbeitet" ? "bearbeitet" : "roh"}" data-clip="${esc(c.id)}">

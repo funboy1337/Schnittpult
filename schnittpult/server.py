@@ -211,9 +211,11 @@ class Projekt:
         return aus
 
     def kapitel_pfad(self, name: str) -> Path:
-        if not re.fullmatch(r"[A-Za-z0-9äöüÄÖÜß_\-.]+\.md", name) or name.startswith("."):
+        """Umlaute dürfen zerlegt (NFD, vom Mac) oder zusammengesetzt ankommen; gemeint ist die Datei auf der Platte."""
+        if not re.fullmatch(r"[A-Za-z0-9äöüÄÖÜß_\-.]+\.md", plattform.nfc(name)) or name.startswith("."):
             raise ValueError("Ungültiger Dateiname")
-        return self.skript / name
+        p = self.skript / name
+        return p if p.exists() else plattform.auf_platte(p)
 
     def szenen_parsen(self, text: str) -> list[dict]:
         wpm = float(self.konfig().get("woerter_pro_minute") or 130)
@@ -330,6 +332,8 @@ class Projekt:
         if schluessel in self._probe_cache:
             return self._probe_cache[schluessel]
         info = {}
+        if plattform.nur_online(p):  # nicht herunterladen, nur um die Länge anzuzeigen
+            return {"nur_online": True}
         if self.ffprobe and p.suffix.lower() not in BILD_ENDUNGEN:
             try:
                 r = subprocess.run(
@@ -363,7 +367,7 @@ class Projekt:
     def vorschaubild(self, p: Path) -> Path | None:
         if p.suffix.lower() in BILD_ENDUNGEN:
             return p
-        if not self.ffmpeg or p.suffix.lower() in AUDIO_ENDUNGEN:
+        if not self.ffmpeg or p.suffix.lower() in AUDIO_ENDUNGEN or plattform.nur_online(p):
             return None
         h = hashlib.sha1(f"{p}:{jetzt_version(p)}".encode()).hexdigest()[:20]
         ziel = self.cache / "vorschau" / f"{h}.jpg"
