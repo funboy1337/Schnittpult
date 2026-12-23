@@ -223,6 +223,7 @@ async function start() {
   const breite = localStorage.getItem("schnittpult.breite");
   if (breite) document.documentElement.style.setProperty("--links-breite", breite);
   liveStarten();
+  einfuegenPruefen();  // nach dem Neuladen: was der Server inzwischen kopiert hat
 }
 
 // ------------------------------------------------------------ Kapitel
@@ -756,7 +757,7 @@ function clipHtml(c) {
       <div class="clip-meta">
         <div class="clip-name">${esc(dateiname(c.pfad))}${c.art === "bearbeitet" ? `<span class="ver">v${esc(c.version || 1)}</span>` : ""}</div>
         <div class="clip-info mono" title="${esc(c.pfad)}">${esc(c.pfad)}</div>
-        ${fehlt ? '<div class="clip-fehlt">⚠ Datei nicht gefunden – verschoben oder umbenannt?</div>' : `<div class="clip-info">${esc(meta)}</div>`}
+        ${fehlt ? '<div class="clip-fehlt">⚠ Datei nicht gefunden – noch nicht synchronisiert, verschoben oder umbenannt?</div>' : `<div class="clip-info">${esc(meta)}</div>`}
         <div class="zeile art-wahl">
           <button data-art="roh" class="${c.art !== "bearbeitet" ? "aktiv" : ""}">Rohmaterial</button>
           <button data-art="bearbeitet" class="${c.art === "bearbeitet" ? "aktiv" : ""}">Bearbeitet</button>
@@ -994,13 +995,23 @@ async function clipZuordnenDialog(art) {
         <div style="color:var(--leise);font-size:12px">${n.dauer ? dauerText(n.dauer) + " min" : ""} ${n.breite ? `· ${n.breite}×${n.hoehe}` : ""}</div></div>
       <label><input type="checkbox" name="w" value="${i}"> auswählen</label></div>`).join("");
   const { wert, form } = await dialog(`Clips zu ${sid} zuordnen (${art === "roh" ? "Rohmaterial" : "bearbeitet"})`,
-    `<p class="erklaerung">Gezeigt werden Dateien aus den Materialordnern, die noch keiner Szene zugeordnet sind. Die Dateien werden <b>nicht kopiert</b>, nur verknüpft.</p>
+    `<p class="erklaerung">Gezeigt werden Dateien aus den Materialordnern, die noch keiner Szene zugeordnet sind. Sie werden nur verknüpft.
+       ${window.SP_DESKTOP ? "Mit <b>Vom Computer wählen …</b> oder durch Ziehen ins Fenster kommen Dateien von außerhalb als Kopie in den Projektordner." : ""}</p>
      <div class="dialog-liste">${liste || "<p><i>Keine neuen Dateien gefunden.</i></p>"}</div>
-     <p>Oder Pfad von Hand (relativ zum Projektordner):<br><input type="text" name="hand" style="width:100%" placeholder="material/roh/tag1/clip_12.mp4"></p>`,
-    [["abbrechen", "Abbrechen"], ["ok", "Zuordnen", "primaer"]]);
+     <p>Oder Pfad von Hand (relativ zum Projektordner; ein vollständiger Pfad außerhalb wird kopiert):<br><input type="text" name="hand" style="width:100%" placeholder="material/roh/tag1/clip_12.mp4"></p>`,
+    [...(window.SP_DESKTOP ? [["computer", "Vom Computer wählen …"]] : []), ["abbrechen", "Abbrechen"], ["ok", "Zuordnen", "primaer"]]);
+  if (wert === "computer") {
+    let gewaehlt;
+    try { gewaehlt = (await api("POST", "/api/dateien-waehlen", { ordner: art })).pfade; } catch (e) { return toast(e.message, true); }
+    return einfuegenDialog(gewaehlt, art, sid);
+  }
   if (wert !== "ok" || !S.daten || S.daten.id !== sid) return;
   const pfade = $$('input[name="w"]:checked', form).map((x) => scan.neu[Number(x.value)].pfad);
-  if (form.hand.value.trim()) pfade.push(form.hand.value.trim());
+  const hand = form.hand.value.trim();
+  if (hand && istVollerPfad(hand)) {  // von außerhalb: kopieren, oder verknüpfen, wenn sie schon in einem Materialordner liegt
+    try { await api("POST", "/api/einfuegen", { pfade: [hand], szene: sid, ordner: art }); } catch (e) { return toast(e.message, true); }
+    einfuegenPruefen();
+  } else if (hand) pfade.push(hand);
   let ver = Math.max(0, ...S.daten.clips.filter((c) => c.art === "bearbeitet").map((c) => c.version || 0));
   for (const p of pfade) {
     const vorschlag = scan.neu.find((n) => n.pfad === p);
@@ -1260,6 +1271,150 @@ async function schnittDialog() {
   herunterladen("/export/schnitt?" + new URLSearchParams({ format: form.format.value, umfang: form.umfang.value, quelle: form.quelle.value, fps: form.fps.value }));
 }
 
+// ------------------------------------------------------------ Dateien einfügen (Kopie in den Projektordner)
+const EINORDNUNG = { roh: "Rohmaterial", bearbeitet: "Bearbeitetes Material", fremd: "Fremdmaterial (Musik, Archiv …)" };
+const E = { lage: [], uhr: null, kette: Promise.resolve(), naechsterVersuch: 0, senden: Promise.resolve(), gesendet: 0, nr: 0, letzte: null };
+const laufend = (d) => d.zustand === "wartet" || d.zustand === "laeuft";
+const einfuegenOffen = () => E.lage.some((a) => a.dateien.some((d) => d.zustand === "fertig" && !d.angehaengt));
+const istVollerPfad = (p) => /^(\/|~\/|[A-Za-z]:[\\/]|\\\\)/.test(p);
+
+function szenenAuswahl(wahl) {
+  const hier = S.szenen.map((s) => [s.id, s.titel]);
+  const ids = new Set(hier.map(([id]) => id));
+  const rest = Object.keys(S.status).filter((id) => !ids.has(id)).sort().map((id) => [id, ""]);
+  return [...hier, ...rest].map(([id, t]) =>
+    `<option value="${esc(id)}" ${id === wahl ? "selected" : ""}>${esc(id)}${t ? " – " + esc(t) : ""}</option>`).join("");
+}
+
+/** Abgelegte oder gewählte Dateien: Szene und Einordnung wählen, dann im Hintergrund kopieren. */
+async function einfuegenDialog(pfade, ordner = "roh", szene = null) {
+  if (!pfade.length) return;
+  if ($("#dialog").open) return toast("Bitte erst das offene Fenster schließen, dann noch einmal einfügen.", true);
+  const sid = szene || S.aktSzene || (S.szenen[0] && S.szenen[0].id);
+  if (!sid) return toast("Dieses Kapitel hat noch keine Szene. Bitte erst eine anlegen.", true);
+  const { wert, form } = await dialog(pfade.length === 1 ? "Datei einfügen" : `${pfade.length} Dateien einfügen`,
+    `<div class="dialog-liste">${pfade.map((p) => `<div class="mono">${esc(p)}</div>`).join("")}</div>
+     <div class="schnitt-optionen">
+       <label>Szene<br><select name="szene">${szenenAuswahl(sid)}</select></label>
+       <label>Einordnung<br><select name="ordner">${Object.entries(EINORDNUNG).map(([k, t]) =>
+         `<option value="${k}" ${k === ordner ? "selected" : ""}>${esc(t)}</option>`).join("")}</select></label>
+     </div>
+     <p class="erklaerung">Dateien von außerhalb werden in den Projektordner kopiert (<code>material/…</code>), das Original bleibt, wo es ist.
+       Was schon im Projekt oder in einem eingetragenen Materialordner liegt, wird nur verknüpft.</p>`,
+    [["abbrechen", "Abbrechen"], ["ok", "Einfügen", "primaer"]]);
+  if (wert !== "ok") return;
+  const p = api("POST", "/api/einfuegen", { pfade, szene: form.szene.value, ordner: form.ordner.value });
+  E.senden = p.catch(() => {});  // Schließen wartet darauf, damit der Server den Auftrag sicher kennt
+  try { await p; } catch (e) { return toast(e.message, true); }
+  E.gesendet++;
+  einfuegenPruefen();
+}
+
+/** Holt die Lage vom Server und hängt Fertiges an. Überholt eine neuere Abfrage eine ältere, zählt nur die neuere. */
+function einfuegenPruefen() {
+  clearTimeout(E.uhr);
+  E.letzte = einfuegenAbfragen(++E.nr);
+  return E.letzte;
+}
+async function einfuegenAbfragen(nr) {
+  let lage;
+  try { lage = await api("GET", "/api/einfuegen"); }
+  catch { if (nr === E.nr) E.uhr = setTimeout(einfuegenPruefen, 2000); return; }
+  if (nr !== E.nr) return E.letzte;  // eine neuere Antwort ist unterwegs: auf die warten, die ältere nicht mehr anwenden
+  E.lage = lage;
+  kopierenZeichnen();
+  E.kette = E.kette.then(einfuegenAnhaengen).catch((e) => console.warn("Einfügen:", e.message));
+  await E.kette;
+  if (nr === E.nr && E.lage.length) E.uhr = setTimeout(einfuegenPruefen, E.lage.some((a) => a.dateien.some(laufend)) ? 400 : 1500);
+}
+
+/** Fertige Dateien an die Szene hängen, die beim Einfügen gewählt war, und erst danach dem Server bestätigen. */
+async function einfuegenAnhaengen() {
+  if (performance.now() < E.naechsterVersuch) return;
+  for (const a of E.lage) {
+    const fertig = a.dateien.map((d, i) => [d, i]).filter(([d]) => d.zustand === "fertig" && !d.angehaengt);
+    if (fertig.length) {
+      if (!(await clipsAnhaengen(a.szene, a.ordner === "bearbeitet" ? "bearbeitet" : "roh", fertig.map(([d]) => d.pfad)))) {
+        E.naechsterVersuch = performance.now() + 5000;
+        return;
+      }
+      await api("POST", "/api/einfuegen/angehaengt", { id: a.id, indizes: fertig.map(([, i]) => i) });
+      fertig.forEach(([d]) => (d.angehaengt = true));
+    }
+    if (!a.dateien.some(laufend)) {
+      einfuegenMelden(a);
+      await api("POST", "/api/einfuegen/angehaengt", { id: a.id, alles: true });
+      a.dateien = [];
+    }
+  }
+  E.lage = E.lage.filter((a) => a.dateien.length);
+}
+
+async function clipsAnhaengen(sid, art, pfade) {
+  const dazu = (d) => {
+    let ver = Math.max(0, ...d.clips.filter((c) => c.art === "bearbeitet").map((c) => c.version || 0));
+    const da = new Set(d.clips.map((c) => c.pfad));
+    const neu = [...new Set(pfade)].filter((p) => !da.has(p))
+      .map((p) => ({ id: neueId(), pfad: p, art, version: art === "bearbeitet" ? ++ver : null, kommentare: [] }));
+    d.clips.push(...neu);
+    return neu.length;
+  };
+  try {
+    if (S.daten && S.daten.id === sid) {
+      if (dazu(S.daten)) szeneGeaendert(true);
+      await szeneSpeichern();
+    } else {
+      const d = await api("GET", "/api/szene/" + encodeURIComponent(sid));
+      if (S.daten && S.daten.id === sid) return clipsAnhaengen(sid, art, pfade);  // inzwischen geöffnet
+      if (dazu(d)) await szeneNebenbeiSpeichern(d);
+    }
+    // Erst bestätigen, was wirklich in der Datei steht: Ein Konflikt kann die Szene ohne die neuen Clips neu geladen haben
+    const frisch = await api("GET", "/api/szene/" + encodeURIComponent(sid));
+    const ok = pfade.every((p) => frisch.clips.some((c) => c.pfad === p));
+    if (S.daten && S.daten.id === sid && !szeneOffen && !szeneUnterwegs) { S.daten = frisch; panelZeichnen(); }
+    S.status[sid] = { status: frisch.status, clips: frisch.clips.length };
+    szenenListeZeichnen();
+    return ok;
+  } catch (e) {
+    toast(`Szene ${sid}: Die eingefügten Dateien ließen sich noch nicht eintragen (${e.message}). Neuer Versuch gleich.`, true);
+    return false;
+  }
+}
+
+function einfuegenMelden(a) {
+  const ok = a.dateien.filter((d) => d.zustand === "fertig");
+  const probleme = a.dateien.filter((d) => d.zustand !== "fertig");
+  const kopiert = ok.filter((d) => d.neu).length;
+  let t = ok.length ? `${ok.length === 1 ? "1 Datei" : ok.length + " Dateien"} bei ${a.szene} eingefügt`
+    + (kopiert === ok.length ? "" : ` (${kopiert} kopiert, ${ok.length - kopiert} nur verknüpft)`) : "";
+  const hinweise = [...ok.filter((d) => d.grund), ...probleme].map((d) => `${d.name}: ${d.grund || "nicht eingefügt"}`);
+  if (hinweise.length) t += (t ? ". " : "") + hinweise.join(" · ");
+  if (t) toast(t, probleme.some((d) => d.zustand !== "abgebrochen") && probleme.length > 0);
+}
+
+function kopierenZeichnen() {
+  let box = $("#kopieren");
+  const alle = E.lage.filter((a) => a.dateien.some(laufend)).flatMap((a) => a.dateien);
+  if (!alle.length) { if (box) box.remove(); return; }
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "kopieren";
+    document.body.append(box);
+    box.addEventListener("click", async (e) => {
+      if (!e.target.closest("button")) return;
+      try { E.lage = await api("POST", "/api/einfuegen/abbrechen", {}); } catch (x) { toast(x.message, true); }
+      einfuegenPruefen();
+    });
+  }
+  const fertig = alle.filter((d) => !laufend(d)).length;
+  const gesamt = alle.reduce((s, d) => s + d.groesse, 0);
+  const kopiert = alle.reduce((s, d) => s + (d.zustand === "fertig" ? d.groesse : d.kopiert), 0);
+  const jetzt = alle.find((d) => d.zustand === "laeuft");
+  const pz = gesamt ? Math.floor((kopiert / gesamt) * 100) : 0;
+  box.innerHTML = `<div class="text">Kopiere ${jetzt ? `„${esc(jetzt.name)}“` : "…"} in den Projektordner · Datei ${Math.min(fertig + 1, alle.length)} von ${alle.length}</div>
+    <div class="zeile"><progress max="100" value="${pz}"></progress><span>${pz} %</span><button class="klein">Abbrechen</button></div>`;
+}
+
 // ------------------------------------------------------------ Schnittstelle für die Desktop-App
 const offenerStand = () => JSON.stringify([editor.value, S.daten && szenenKern(S.daten)]);
 let abschlussNr = 0;
@@ -1267,6 +1422,10 @@ let abschlussNr = 0;
 async function abschliessen() {
   const nr = ++abschlussNr;
   if (L.an) entwurfSenden();  // falls das Speichern hängt
+  E.naechsterVersuch = 0;
+  await E.senden;
+  await einfuegenPruefen();  // fertig kopierte Dateien noch in ihre Szene eintragen
+  if (nr !== abschlussNr) return false;
   let vorher;
   do {
     vorher = offenerStand();
@@ -1286,7 +1445,8 @@ window.SP = {
   modus: (m) => modusSetzen(m || (S.modus === "edit" ? "lesen" : "edit")),
   speichern: async () => { await kapitelVerlassen(); await szeneVerlassen(true); },  // ohne Nachfrage, z. B. beim Schließen
   vonHand: vonHandSpeichern,
-  istUngespeichert: () => kapitelOffen() || szeneOffen || szeneUnterwegs || (L.an && L.lage.ueberschneidungen.length > 0),
+  istUngespeichert: () => kapitelOffen() || szeneOffen || szeneUnterwegs || einfuegenOffen() || (L.an && L.lage.ueberschneidungen.length > 0),
+  einfuegen: (pfade) => einfuegenDialog(pfade),
   rueckgaengig: (wiederholen) => rueckgaengig(wiederholen),
   live: () => liveDialog(),
   liveSetzen: (an) => liveSetzen({ an }),

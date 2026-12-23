@@ -270,3 +270,13 @@ dialog h2 { margin-top: 0; font-size: 18px; }
 body.desktop #exportmenue { display: none; }
 body.desktop #kopf { padding: 4px 12px; }
 body.desktop .marke { display: none; }
+
+/* Dateien einfügen: Fortschritt unten links */
+#kopieren {
+  position: fixed; left: 14px; bottom: 14px; z-index: 90; background: var(--flaeche, #fff); color: inherit;
+  border: 1px solid var(--rand, #ccc); border-radius: 8px; padding: 8px 12px; box-shadow: 0 4px 18px rgba(0,0,0,.18);
+  font-size: 12px; max-width: min(460px, 70vw);
+}
+#kopieren .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 4px; }
+#kopieren .zeile { display: flex; align-items: center; gap: 8px; }
+#kopieren progress { flex: 1; min-width: 120px; }

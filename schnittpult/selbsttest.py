@@ -149,7 +149,31 @@ def starten(f, aus: Path):
             elif p.name == "rechteliste.csv":
                 notiere("Rechteliste-CSV", "Fremdmaterial" in text and "S01" in text)
 
-        # 8) Schließen über das Menü (speichert vorher)
+        # 8) Datei von außerhalb ins Fenster ziehen: wird in den Projektordner kopiert und an S01 gehängt
+        from PySide6.QtCore import QMimeData, QPoint, QPointF, QUrl
+        from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
+        aussen = aus / "Eingefügt Ä.mp4"
+        aussen.write_bytes(b"Selbsttest " * 100_000)
+        md = QMimeData()
+        md.setUrls([QUrl.fromLocalFile(str(aussen))])
+        arten, knopf, taste = Qt.DropAction.CopyAction | Qt.DropAction.MoveAction, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+        kopie = True
+        for ev in (QDragEnterEvent(QPoint(300, 300), arten, md, knopf, taste), QDragMoveEvent(QPoint(300, 300), arten, md, knopf, taste),
+                   QDropEvent(QPointF(300, 300), arten, md, knopf, taste)):
+            QApplication.sendEvent(f.ansicht.focusProxy() or f.ansicht, ev)
+            kopie = kopie and ev.isAccepted() and ev.dropAction() == Qt.DropAction.CopyAction
+        r = yield from js_bis("document.querySelector('#dialog').open && !!document.querySelector('#dialog select[name=ordner]')", bool)
+        yield ("js", "document.querySelector('#dialog button[value=ok]').click()")
+        yield from js_bis("E.lage.length === 0 && !document.querySelector('#kopieren')", bool)
+        yield ("warte", 300)
+        rel = "material/roh/Eingefügt Ä.mp4"
+        d = json.loads((f.wurzel / "szenen" / "S01.json").read_text("utf-8"))
+        ziel = f.wurzel / rel
+        notiere("Datei ins Fenster gezogen, kopiert und an S01 gehängt",
+                kopie and r and any(c["pfad"] == rel for c in d["clips"]) and ziel.is_file()
+                and ziel.read_bytes() == aussen.read_bytes() and aussen.is_file(), rel)
+
+        # 9) Schließen über das Menü (speichert vorher)
         ergebnis["ende"] = time.strftime("%H:%M:%S")
         f.selbsttest_ok = ergebnis["alle_ok"] = all(s["ok"] for s in ergebnis["schritte"])
         (aus / "ergebnis.json").write_text(json.dumps(ergebnis, ensure_ascii=False, indent=2), "utf-8")

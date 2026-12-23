@@ -2,7 +2,7 @@
 
 Ein kleines Werkzeug für Filmprojekte. Links steht das Skript, rechts das Material zu der Szene, in der gerade der Cursor steht – so ähnlich wie ein Markdown-Editor mit Vorschau.
 
-Alles liegt als normale Dateien in einem Ordner. Den Ordner kann man über Git, Nextcloud, Syncthing oder einen USB-Stick teilen. **Videos werden nie kopiert**, sondern nur über ihren Pfad verknüpft.
+Alles liegt als normale Dateien in einem Ordner. Den Ordner kann man über Git, Nextcloud, Syncthing oder einen USB-Stick teilen. Videos, die schon im Projekt oder in einem eingetragenen Materialordner liegen, werden nur über ihren Pfad verknüpft. Dateien von woanders kopiert das Schnittpult beim Einfügen in den Projektordner, damit alle sie bekommen (siehe „Dateien einfügen“).
 
 ---
 
@@ -27,7 +27,7 @@ Danach steht **Schnittpult** im Anwendungsmenü unter *Multimedia* bzw. bei der 
 
 - Installiert wird nur für den eigenen Benutzer, nach `~/.local/share/schnittpult/`. Es braucht dafür keine Administratorrechte.
 - **Entfernen:** `~/.local/share/schnittpult/programm/deinstallieren.sh` ausführen, genauso per Rechtsklick → Ausführen. Die Projektordner bleiben dabei unangetastet.
-- **Weitergeben:** `bash werkzeuge/build.sh` erzeugt `dist/Schnittpult-1.3.2-linux.tar.gz`. Die Datei entpacken und darin `installieren.sh` ausführen. Ein AppImage gibt es bisher nicht, siehe Abschnitt 7.
+- **Weitergeben:** `bash werkzeuge/build.sh` erzeugt `dist/Schnittpult-1.4.0-linux.tar.gz`. Die Datei entpacken und darin `installieren.sh` ausführen. Ein AppImage gibt es bisher nicht, siehe Abschnitt 7.
 
 ### Windows: installieren
 
@@ -96,6 +96,7 @@ Die Testclips im Beispielprojekt sind schon da. Neu erzeugen lassen sie sich mit
   - **Quellraster:** „+ Zeile“ legt eine Tabellenzeile an, z. B. für eine Musik, ein Archivbild oder einen Effekt. In der ersten Spalte wählt man den Clip, zu dem die Zeile gehört.
 - **Übersicht:** Laufzeit, Fortschritt pro Kapitel, Szenen ohne Material, fehlende Dateien und doppelte Szenen-IDs. Ein Klick auf eine Zeile springt zur Szene.
 - **Material scannen:** Zeigt alle Video-, Audio- und Bilddateien, die noch keiner Szene zugeordnet sind. Dort wählt man Szene, Roh/Bearbeitet und Version und klickt „Zuordnen“. Dasselbe geht direkt an der Szene über „+ Clip zuordnen“.
+- **Dateien einfügen:** Dateien aus dem Dateimanager ins Fenster ziehen, oder an der Szene „+ Clip zuordnen“ → *Vom Computer wählen …*. Mehrere auf einmal gehen auch. Danach Szene und Einordnung wählen (Rohmaterial, Bearbeitet, Fremdmaterial), siehe unten.
 - **Export-Menü:**
   - *Rechteliste (CSV):* nur die Quellraster-Zeilen mit Fremdmaterial bzw. Quelle. Gedacht für Rechteklärung und Abspann.
   - *Quellraster komplett (CSV)*.
@@ -163,6 +164,19 @@ Schnittpult/
 - `S03_irgendwas.mp4` schlägt Szene S03 vor.
 
 **Großes Rohmaterial liegt woanders?** Unter *Quellraster & Projekt → Materialordner* kann man weitere Ordner eintragen, z. B. `../../Rohmaterial` oder `/pfad/zur/Festplatte/Rohmaterial`. Pfade werden relativ zum Projektordner gespeichert. Wenn alle die Festplatte am gleichen relativen Ort haben, funktioniert es bei allen. Unter Windows gilt das nur auf demselben Laufwerk: Liegt das Material auf einem anderen (z. B. `E:`), wird der volle Pfad gespeichert, und auf anderen Rechnern wird es nicht gefunden. Fehlt eine Datei, zeigt der Clip „⚠ Datei nicht gefunden“.
+
+### Dateien einfügen
+
+Liegt eine eingefügte Datei außerhalb des Projektordners, wird sie dorthin **kopiert**: nach `material/roh`, `material/bearbeitet` oder `material/fremd`, je nach Einordnung. Das Original bleibt, wo es ist. Das Cloud-Programm verteilt die Kopie dann an alle anderen.
+
+- **Im Hintergrund:** Unten links zeigt ein Balken den Fortschritt, dort lässt es sich auch abbrechen. Man kann währenddessen weiterarbeiten, die Szene wechseln oder neu laden. Die Datei landet trotzdem in der Szene, die beim Einfügen gewählt war.
+- **Nur verknüpft** wird, was schon im Projektordner oder in einem eingetragenen Materialordner liegt, z. B. auf einer externen Festplatte.
+- **Gleicher Inhalt** liegt schon im Projekt (auch unter anderem Namen): Es wird nur verknüpft, nichts doppelt abgelegt.
+- **Gleicher Name, anderer Inhalt:** Die neue Datei heißt dann z. B. `clip (2).mp4`. Überschrieben wird nie etwas.
+- **Platz:** Vorher wird geprüft, ob im Projektordner genug frei ist.
+- **Sicher:** Bis eine Datei vollständig ist, heißt sie `.name….part` und wird von Scan und Live-Abgleich übergangen. Nach einem Abbruch oder Absturz wird nie eine halbe Datei zum Clip. Liegengebliebene Reste räumt das Schnittpult später selbst weg.
+- **Schließen, Projektwechsel oder Update während des Kopierens:** Das Schnittpult fragt. Man kann warten (dann geht es danach von selbst weiter), das Kopieren abbrechen oder weiterarbeiten.
+- **Bei den anderen** erscheint der Clip, sobald die Szene ankommt. Ist die Datei selbst noch unterwegs, steht dort „Datei nicht gefunden – noch nicht synchronisiert, verschoben oder umbenannt?“. Ob eine Datei noch synchronisiert wird, lässt sich nicht zuverlässig erkennen; meist hilft etwas Geduld.
 
 **Git:** Das Repo enthält nur das Programm und das Beispielprojekt. `projekt/` und Videodateien stehen in `.gitignore` und werden nicht hochgeladen. Den Film selbst teilt man separat, z. B. per Cloud-Ordner, Festplatte oder in einem eigenen privaten Repo.
 
@@ -263,6 +277,8 @@ Hinweise:
 | Keine Vorschaubilder (Linux) | ffmpeg ist nicht installiert (siehe oben). Abspielen geht trotzdem. |
 | „↻ Datei kommt an“ bleibt stehen | Das Cloud-Programm hat eine Datei noch nicht vollständig übertragen. Dort nachsehen, ob es pausiert oder einen Fehler meldet. |
 | Änderungen anderer kommen nicht an | Steht oben rechts „● Live“? Dann liegt es am Cloud-Programm: Läuft es, und ist der Ordner auf beiden Rechnern fertig synchronisiert? |
+| Beim Einfügen: „Nicht genug Platz im Projektordner“ | Auf dem Laufwerk mit dem Projektordner Platz schaffen, oder großes Material auf eine andere Festplatte legen und dort als Materialordner eintragen. Dann wird es nur verknüpft. |
+| Ziehen ins Fenster tut nichts, Hinweis „nicht direkt auf diesem Computer“ | Dateien vom Handy oder aus dem Netz erst in einen Ordner auf dem Rechner kopieren. |
 | Szene rechts zeigt kein Material | Prüfen, ob die ID im Skript genau stimmt (Groß-/Kleinschreibung). |
 
 ---

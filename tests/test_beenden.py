@@ -99,6 +99,75 @@ class Beenden(unittest.TestCase):
                 da = (self.projekt / "szenen/S01.json").read_text("utf-8")
                 self.assertTrue("WICHTIG" in da and "NOCHWAS" in da, da)
 
+    # ---- Dateien einfügen (1.4.0)
+    def clips(self, sid="S01", projekt=None):
+        return [c["pfad"] for c in json.loads(((projekt or self.projekt) / f"szenen/{sid}.json").read_text("utf-8"))["clips"]]
+
+    def teile(self):
+        return [p.name for p in (self.projekt / "material").rglob("*.part")]
+
+    def test_dateien_ins_fenster_ziehen(self):
+        e = self.fahren("ziehen", live=False)
+        self.assertTrue(e["kopieren statt verschieben"])
+        self.assertIn("material/roh/drauf.mp4", self.clips())
+        self.assertTrue((self.projekt / "material/roh/drauf.mp4").is_file())
+        self.assertTrue((self.h / "aussen/drauf.mp4").is_file())  # Original bleibt
+        self.assertNotIn("material/roh/S01_teig_kneten (2).mp4", self.clips())  # lag schon im Projekt: nur verknüpfen
+        self.assertEqual(e["clips"].count("material/roh/S01_teig_kneten.mp4"), self.clips().count("material/roh/S01_teig_kneten.mp4"))
+
+    def test_beenden_waehrend_des_kopierens(self):
+        for fall in ("schliessen_warten", "update_warten", "wechsel_warten"):
+            with self.subTest(fall):
+                e = self.fahren("kopieren_" + fall)
+                self.assertTrue(e["frage"])
+                self.assertIn("material/roh/lang.mp4", self.clips())
+                self.assertEqual(self.teile(), [])
+                if "wechsel" in fall:
+                    self.assertEqual(e["projekt"], str(self.zweites.resolve()))
+        for fall in ("schliessen_abbrechen", "wechsel_abbrechen"):
+            with self.subTest(fall):
+                e = self.fahren("kopieren_" + fall)
+                self.assertTrue(e["frage"])
+                self.assertNotIn("material/roh/lang.mp4", self.clips())
+                self.assertFalse((self.projekt / "material/roh/lang.mp4").exists())
+                self.assertEqual(self.teile(), [])
+        for fall in ("schliessen_weiter", "update_weiter"):
+            with self.subTest(fall):
+                e = self.fahren("kopieren_" + fall)
+                self.assertEqual([e[k] for k in ("frage", "fenster", "projekt", "neustart")], [True, True, str(self.projekt.resolve()), False])
+                self.assertIn("material/roh/lang.mp4", self.clips())
+
+    def test_ueberholte_abfrage(self):
+        e = self.fahren("ueberholt", live=False)
+        self.assertFalse(e.get("hängt mit Frage"))  # ohne Frage schließt das Fenster, bevor das gemeldet wird
+        self.assertIn("material/roh/ueberholt.mp4", self.clips())
+
+    def test_szene_draussen_geaendert(self):
+        self.fahren("aussen_geaendert", live=False)
+        self.assertIn("material/roh/draussen.mp4", self.clips())
+        self.assertEqual(json.loads((self.projekt / "szenen/S01.json").read_text("utf-8"))["notiz"], "von draußen geändert")
+
+    def test_sofort_nach_dem_einfuegen_schliessen(self):
+        e = self.fahren("sofort_schliessen")
+        self.assertTrue(e["frage"])
+        self.assertIn("material/roh/sofort.mp4", self.clips())
+
+    def test_kopieren_waehrend_wechsel_und_neuladen(self):
+        e = self.fahren("kopieren_unterwegs_wechseln", live=False)
+        self.assertTrue(e["laeuft noch"])
+        self.assertIn("material/roh/unterwegs.mp4", self.clips())
+        for sid in ("S02", "S04"):
+            if (self.projekt / f"szenen/{sid}.json").exists():
+                self.assertNotIn("material/roh/unterwegs.mp4", self.clips(sid))
+
+    def test_eintragen_scheitert_erst(self):
+        for live in (False, True):
+            with self.subTest(live=live):
+                e = self.fahren("kopieren_eintragen_scheitert", live=live)
+                self.assertTrue(e["noch nicht eingetragen"])
+                self.assertIn("material/roh/hakt.mp4", e["clips"])
+                self.assertIn("material/roh/hakt.mp4", self.clips())
+
     def test_schliessen_vor_dem_laden(self):
         self.assertNotIn(("frage", True), self.fahren("vor_dem_laden").items())
 

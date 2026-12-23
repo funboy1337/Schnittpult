@@ -32,7 +32,7 @@ from PySide6.QtWebEngineCore import (QWebEnginePage, QWebEngineProfile, QWebEngi
 from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
 from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QPushButton, QTextBrowser  # noqa: E402
 
-VERSION = "1.3.2"
+VERSION = "1.4.0"
 KONFIG = plattform.konfig_ordner() / "einstellungen.json"
 BEVORZUGTER_PORT = 47615
 UPDATE_ERSTMALS = 5_000  # ms nach dem Start
@@ -77,6 +77,8 @@ class Seite(QWebEnginePage):
         self.loadStarted.connect(lambda: setattr(self, "abgestuerzt", False))
 
     def acceptNavigationRequest(self, url, art, hauptframe):
+        if url.scheme() == "file":  # z. B. eine Datei, die neben die Seite gezogen wurde
+            return False
         # Fremde Links im normalen Browser öffnen, nie im Programmfenster
         if url.host() not in ("127.0.0.1", "localhost") and url.scheme() in ("http", "https"):
             QDesktopServices.openUrl(url)
@@ -285,6 +287,78 @@ class Waechter(QObject):
             self.w.addPaths(sorted(fehlt))
 
 
+class Ansicht(QWebEngineView):
+    """Dateien, die ins Fenster gezogen werden. Die Seite selbst erfährt keine Pfade, deshalb fängt Qt sie vorher ab.
+    Gezogener Text bleibt Sache der Seite."""
+    def __init__(self, fenster):
+        super().__init__(fenster)
+        self.f = fenster
+
+    @staticmethod
+    def dateien(ev) -> bool:
+        """Nur Ziehen mit Dateien abfangen. Text und reine Weblinks bleiben Sache der Seite."""
+        md = ev.mimeData()
+        return md.hasUrls() and any(u.scheme() not in ("http", "https") for u in md.urls())
+
+    def _ziehen(self, ev, weiter):
+        if not self.dateien(ev):
+            return weiter(ev)
+        ev.setDropAction(Qt.DropAction.CopyAction)  # nie verschieben: Die Quelle darf das Original nicht löschen
+        ev.accept()
+
+    def dragEnterEvent(self, ev):
+        self._ziehen(ev, super().dragEnterEvent)
+
+    def dragMoveEvent(self, ev):
+        self._ziehen(ev, super().dragMoveEvent)
+
+    def dropEvent(self, ev):
+        if not self.dateien(ev):
+            return super().dropEvent(ev)
+        self._ziehen(ev, None)
+        urls = ev.mimeData().urls()
+        QTimer.singleShot(0, lambda: self.abgelegt(urls))
+
+    def abgelegt(self, urls):
+        lokal = [u.toLocalFile() for u in urls if u.isLocalFile()]
+        if len(lokal) < len(urls):
+            self.f.js("SP.meldung('Einige Dateien liegen nicht direkt auf diesem Computer (z. B. auf dem Handy oder im Netz). "
+                      "Bitte erst in einen Ordner kopieren und von dort einfügen.', true)")
+        if lokal and self.f.server:
+            self.f.js(f"window.SP && SP.einfuegen({json.dumps(lokal)})")
+
+
+class Waehler(QObject):
+    """Dateidialog für „Vom Computer wählen …“. Der Server fragt aus seinem Faden, der Dialog läuft im Hauptfaden."""
+    frage = Signal(object)
+
+    def __init__(self, fenster):
+        super().__init__(fenster)
+        self.f = fenster
+        self.frage.connect(self.zeigen)
+
+    def __call__(self, ordner: str) -> list[str]:
+        fertig, antwort = threading.Event(), {}
+        self.frage.emit((fertig, antwort))
+        fertig.wait()
+        return antwort.get("pfade", [])
+
+    def zeigen(self, warte):
+        fertig, antwort = warte
+        try:
+            endungen = sorted(server.MEDIEN_ENDUNGEN)
+            muster = " ".join(f"*{e} *{e.upper()}" for e in endungen)
+            start = self.f.e.get("einfuegen_ordner") or str(Path.home())
+            pfade, _ = QFileDialog.getOpenFileNames(self.f, "Dateien in den Projektordner einfügen", start,
+                                                    f"Video, Ton und Bilder ({muster});;Alle Dateien (*)")
+            if pfade:
+                self.f.e["einfuegen_ordner"] = str(Path(pfade[0]).parent)
+                einstellungen_speichern(self.f.e)
+            antwort["pfade"] = pfade
+        finally:
+            fertig.set()
+
+
 class Hauptfenster(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -295,6 +369,7 @@ class Hauptfenster(QMainWindow):
         self.wurzel: Path | None = None
         self.schliessen_ok = False
         self.sichert = False  # erst_speichern() läuft
+        self.kopierfrage = None  # Frage, ob das Kopieren abgewartet werden soll
         self.testziel: Path | None = None  # nur Selbsttest: Exporte ohne Dialog hierhin
         self.downloads = []
 
@@ -322,7 +397,7 @@ class Hauptfenster(QMainWindow):
         self.profil.scripts().insert(skript)
         self.profil.downloadRequested.connect(self.download)
 
-        self.ansicht = QWebEngineView(self)
+        self.ansicht = Ansicht(self)
         self.seite = Seite(self.profil, self)
         self.ansicht.setPage(self.seite)
         self.ansicht.setZoomFactor(float(self.e.get("zoom", 1.0)))
@@ -333,6 +408,7 @@ class Hauptfenster(QMainWindow):
         self.setCentralWidget(self.ansicht)
         self.updates = Aktualisierer(self)
         self.waechter = Waechter(self)
+        server.Handler.waehlen = Waehler(self)
         self.menues_bauen()
         self.statusBar().hide()
 
@@ -745,6 +821,8 @@ class Hauptfenster(QMainWindow):
         vor dem Bildschirm ausdrücklich darauf verzichtet. was: „schließen“, „wechseln“ oder „neu laden“."""
         if self.sichert:
             return
+        if was != "neu laden" and self.kopieren_abwarten(was, lambda: self.erst_speichern(was, weiter)):
+            return  # Neuladen braucht keine Frage, das Kopieren läuft im Server weiter
         self.sichert = True
         box, hinweis = None, False
         uhr = QTimer(self)  # dauert es, erst einen Hinweis zeigen, dann nachfragen
@@ -787,6 +865,10 @@ class Hauptfenster(QMainWindow):
             uhr.start(HINWEIS_NACH)
 
         def antwort(ok, wert):
+            if ok and wert is True and was != "neu laden" and server.Handler.projekt and server.Handler.projekt.kopiert_gerade():
+                aufraeumen()  # gerade erst eingefügt: doch noch fragen statt still abzubrechen
+                self.js(WEITERARBEITEN)
+                return self.erst_speichern(was, weiter)
             if ok and wert is True:
                 return los()
             uhr.stop()
@@ -840,6 +922,59 @@ class Hauptfenster(QMainWindow):
         uhr.timeout.connect(dauert)
         versuchen()
 
+    def kopieren_abwarten(self, was, weiter) -> bool:
+        """Werden noch Dateien in den Projektordner kopiert, erst fragen. True: Die Frage hat übernommen."""
+        P = server.Handler.projekt
+        if self.kopierfrage:
+            return True
+        if not (P and P.kopiert_gerade()):
+            return False
+        danach = ("das Update installiert" if self.updates.neustart else "das Schnittpult geschlossen") if was == "schließen" \
+            else "das andere Projekt geöffnet" if was == "wechseln" else f"{was}"
+        box = QMessageBox(QMessageBox.Icon.Information, "Dateien werden kopiert", "", parent=self)
+        box.setInformativeText(f"Sobald alles kopiert ist, wird {danach}. Halb kopierte Dateien bleiben nicht zurück.")
+        abbrechen = box.addButton("Kopieren abbrechen", QMessageBox.ButtonRole.DestructiveRole)
+        zurueck = box.addButton("Weiterarbeiten", QMessageBox.ButtonRole.RejectRole)
+        box.setEscapeButton(zurueck)
+        box.setDefaultButton(zurueck)
+        uhr = QTimer(self)
+        self.kopierfrage = box
+
+        def text():
+            n, alle, b, gesamt = P.kopierer.fortschritt()
+            box.setText(f"Es werden noch Dateien in den Projektordner kopiert: {n} von {alle} fertig, "
+                        f"{int(b * 100 / gesamt) if gesamt else 0} %.")
+
+        def ende(danach):
+            uhr.stop()
+            uhr.deleteLater()
+            self.kopierfrage = None
+            self.statusBar().hide()
+            if box.isVisible():
+                box.done(0)
+            box.deleteLater()
+            danach()
+
+        def pruefen():
+            if not P.kopiert_gerade():
+                return ende(weiter)
+            text()
+
+        def geklickt(knopf):
+            if knopf is abbrechen:
+                P.kopierer.abbrechen()
+                self.statusBar().showMessage("Kopieren wird abgebrochen …")
+                self.statusBar().show()
+            else:
+                self.updates.neustart = False
+                ende(lambda: None)
+        box.buttonClicked.connect(geklickt)
+        uhr.timeout.connect(pruefen)
+        text()
+        uhr.start(200)
+        box.open()
+        return True
+
     def seite_verwerfen(self, weiter):
         """Die alte Seite darf nichts mehr schreiben. Antwortet sie nicht, wird ihr Prozess beendet, sonst bliebe sie stehen."""
         ende = time.monotonic() + 5
@@ -874,6 +1009,7 @@ class Hauptfenster(QMainWindow):
 
         def zu():
             self.schliessen_ok = True
+            server.kopieren_beenden(3)
             server.projekt_schliessen(3)
             self.close()
         self.erst_speichern("schließen", zu)

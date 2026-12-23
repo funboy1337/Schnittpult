@@ -25,6 +25,7 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import abgleich
+import einfuegen
 import plattform
 from plattform import sicher_schreiben, text_lesen
 
@@ -120,6 +121,7 @@ class Projekt:
         self.ffmpeg = plattform.programm_finden("ffmpeg")
         self.ffprobe = plattform.programm_finden("ffprobe")
         self._proxys: dict[str, dict] = {}
+        self._kopierer: einfuegen.Kopierer | None = None
         self._probe_cache: dict[str, dict] = {}
 
     # ---- Konfiguration
@@ -132,6 +134,18 @@ class Projekt:
         if self.gibt_es(self.datei):
             daten.update(json.loads(self.lesen(self.datei)))
         return daten
+
+    @property
+    def kopierer(self) -> einfuegen.Kopierer:
+        """Kopiert eingefügte Dateien von außerhalb in den Projektordner."""
+        if not self._kopierer:
+            with self.lock:
+                if not self._kopierer:
+                    self._kopierer = einfuegen.Kopierer(self, self.live.e.get("geraet") if self.live else None)
+        return self._kopierer
+
+    def kopiert_gerade(self) -> bool:
+        return bool(self._kopierer and self._kopierer.laeuft())
 
     # ---- Dateien: mit Live-Abgleich gilt der geprüfte Stand, nicht eine halb angekommene Datei
     def live_starten(self) -> "Projekt":
@@ -609,6 +623,7 @@ class Handler(BaseHTTPRequestHandler):
     projekt: Projekt = None  # wird gesetzt
     erlaubte_hosts: set = set()
     token: str | None = None  # in der Desktop-App gesetzt: nur das eigene Fenster darf zugreifen
+    waehlen = None  # Desktop-App: öffnet den Dateidialog und gibt die gewählten Pfade zurück
     server_version = "Schnittpult/1.0"
     protocol_version = "HTTP/1.1"
 
@@ -696,6 +711,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(P.uebersicht())
             if pfad == "/api/scan":
                 return self.json(P.scannen())
+            if pfad == "/api/einfuegen":
+                return self.json(P.kopierer.lage())
             if pfad == "/media":
                 return self.medium(q.get("p", [""])[0])
             if pfad in ("/api/proxy", "/proxy"):
@@ -751,6 +768,19 @@ class Handler(BaseHTTPRequestHandler):
             if pfad == "/api/entwurf" and P.live and P.live.an:
                 P.live.entwurf(body["art"], body.get("name"), body["inhalt"])
                 return self.json({"ok": True})
+            # Einfügen: kopiert im Hintergrund, nie unter der Projektsperre
+            if pfad == "/api/einfuegen":
+                return self.json(P.kopierer.auftrag(body.get("pfade") or [], body.get("szene", ""), body.get("ordner", "roh")))
+            if pfad == "/api/einfuegen/abbrechen":
+                P.kopierer.abbrechen(body.get("id"))
+                return self.json(P.kopierer.lage())
+            if pfad == "/api/einfuegen/angehaengt":
+                P.kopierer.angehaengt(body.get("id"), body.get("indizes") or [], bool(body.get("alles")))
+                return self.json({"ok": True})
+            if pfad == "/api/dateien-waehlen":
+                if not Handler.waehlen:
+                    return self.fehler(404, "Nur im Programmfenster")
+                return self.json({"pfade": Handler.waehlen(body.get("ordner", "roh"))})
             with P.lock:
                 live = P.live if P.live and P.live.an else None
                 if pfad.startswith("/api/kapitel/"):
@@ -927,7 +957,16 @@ def ist_projekt(wurzel: Path) -> bool:
 
 def projekt_wechseln(wurzel: Path):
     projekt_schliessen(3)
+    kopieren_beenden(3)
     Handler.projekt = Projekt(wurzel).live_starten()
+
+
+@atexit.register
+def kopieren_beenden(frist=5.0):
+    """Gefragt wurde vorher (app.py). Halbe Dateien räumt der Kopierer selbst weg."""
+    k = Handler.projekt and Handler.projekt._kopierer
+    if k:
+        k.beenden(frist)
 
 
 @atexit.register
