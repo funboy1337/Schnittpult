@@ -158,7 +158,7 @@ class Mit(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.tmp.cleanup)
         self.t = Path(self.tmp.name).resolve()
-        umg = {n: str(self.t / n) for n in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA")}
+        umg = {n: str(self.t / n) for n in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA", "HOME")}  # HOME: macOS
         p = mock.patch.dict(os.environ, umg)
         p.start()
         self.addCleanup(p.stop)

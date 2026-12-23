@@ -28,16 +28,16 @@ class Ordner(unittest.TestCase):
     def test_windows(self):
         heim = WIN(r"C:\Users\Testkonto Ü")
         env = {"APPDATA": r"D:\Profil\Roaming", "LOCALAPPDATA": r"D:\Profil\Local"}
-        self.assertEqual(plattform.konfig_ordner(env, heim, True), WIN(r"D:\Profil\Roaming\Schnittpult"))
-        self.assertEqual(plattform.daten_ordner(env, heim, True), WIN(r"D:\Profil\Local\Schnittpult"))
-        self.assertEqual(plattform.konfig_ordner({}, heim, True), heim / "AppData/Roaming/Schnittpult")
-        self.assertEqual(plattform.daten_ordner({}, heim, True), heim / "AppData/Local/Schnittpult")
+        self.assertEqual(plattform.konfig_ordner(env, heim, True, mac=False), WIN(r"D:\Profil\Roaming\Schnittpult"))
+        self.assertEqual(plattform.daten_ordner(env, heim, True, mac=False), WIN(r"D:\Profil\Local\Schnittpult"))
+        self.assertEqual(plattform.konfig_ordner({}, heim, True, mac=False), heim / "AppData/Roaming/Schnittpult")
+        self.assertEqual(plattform.daten_ordner({}, heim, True, mac=False), heim / "AppData/Local/Schnittpult")
 
     def test_linux_unveraendert(self):
         heim = PurePosixPath("/home/a")
-        self.assertEqual(str(plattform.konfig_ordner({}, heim, False)), "/home/a/.config/schnittpult")
-        self.assertEqual(str(plattform.daten_ordner({}, heim, False)), "/home/a/.local/share/schnittpult")
-        self.assertEqual(str(plattform.konfig_ordner({"XDG_CONFIG_HOME": "/x"}, heim, False)), "/x/schnittpult")
+        self.assertEqual(str(plattform.konfig_ordner({}, heim, False, mac=False)), "/home/a/.config/schnittpult")
+        self.assertEqual(str(plattform.daten_ordner({}, heim, False, mac=False)), "/home/a/.local/share/schnittpult")
+        self.assertEqual(str(plattform.konfig_ordner({"XDG_CONFIG_HOME": "/x"}, heim, False, mac=False)), "/x/schnittpult")
 
 
 class Projektpfade(unittest.TestCase):
@@ -59,7 +59,7 @@ class Projektpfade(unittest.TestCase):
     def test_vergleich(self):
         v = plattform.vergleichspfad
         self.assertEqual(v(r"Material\Roh\.\A.mp4", True), v("material/roh/a.MP4", True))
-        self.assertNotEqual(v("A.mp4", False), v("a.mp4", False))
+        self.assertNotEqual(v("A.mp4", False, mac=False), v("a.mp4", False, mac=False))
 
     @unittest.skipIf(plattform.WINDOWS, "nur unter Linux sinnvoll")
     def test_backslash_projekt_unter_linux(self):
@@ -208,7 +208,7 @@ class Http(unittest.TestCase):
         self.addCleanup(t.cleanup)
         self.w = Path(t.name).resolve() / "Prüf Projekt"
         shutil.copytree(BASIS / "beispielprojekt", self.w, ignore=shutil.ignore_patterns(".cache"))
-        umgebung = mock.patch.dict(os.environ, {n: t.name for n in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA")})
+        umgebung = mock.patch.dict(os.environ, {n: t.name for n in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA", "HOME")})
         umgebung.start()
         self.addCleanup(umgebung.stop)
         self.srv, self.port = server.starte_server(self.w)
