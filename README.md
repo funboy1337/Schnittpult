@@ -10,7 +10,7 @@ Alles liegt als normale Dateien in einem Ordner. Den Ordner kann man über Git, 
 
 Das Schnittpult ist ein **eigenes Programm mit eigenem Fenster**, wie andere Programme auch. Es braucht keinen Browser und kein Terminal.
 
-Es läuft unter **Linux** (CachyOS/Arch) und **Windows 10/11**. Projektordner lassen sich zwischen beiden austauschen.
+Es läuft unter **Linux** (CachyOS/Arch), **Windows 10/11** und **macOS 14 (Sonoma) oder neuer**. Projektordner lassen sich zwischen allen dreien austauschen, auch mit Umlauten in Dateinamen.
 
 ### Linux: einmalig einrichten
 
@@ -27,7 +27,7 @@ Danach steht **Schnittpult** im Anwendungsmenü unter *Multimedia* bzw. bei der 
 
 - Installiert wird nur für den eigenen Benutzer, nach `~/.local/share/schnittpult/`. Es braucht dafür keine Administratorrechte.
 - **Entfernen:** `~/.local/share/schnittpult/programm/deinstallieren.sh` ausführen, genauso per Rechtsklick → Ausführen. Die Projektordner bleiben dabei unangetastet.
-- **Weitergeben:** `bash werkzeuge/build.sh` erzeugt `dist/Schnittpult-1.4.0-linux.tar.gz`. Die Datei entpacken und darin `installieren.sh` ausführen. Ein AppImage gibt es bisher nicht, siehe Abschnitt 7.
+- **Weitergeben:** `bash werkzeuge/build.sh` erzeugt `dist/Schnittpult-1.5.0-linux.tar.gz`. Die Datei entpacken und darin `installieren.sh` ausführen. Ein AppImage gibt es bisher nicht, siehe Abschnitt 7.
 
 ### Windows: installieren
 
@@ -44,6 +44,30 @@ Danach steht **Schnittpult** im Startmenü.
 - **Videos brauchen beim ersten Abspielen evtl. einen Moment:** Kann das Programmfenster MP4-Videos nicht direkt abspielen, erzeugt das Schnittpult eine kleine Vorschaufassung im Ordner `.cache` des Projekts und zeigt den Fortschritt an. Das Original wird nie verändert, und der Export verweist immer auf das Original.
 - Die Lizenzen der mitgelieferten Programme (ffmpeg, Qt, Python) stehen in `LIZENZEN.txt` im Programmordner `%LOCALAPPDATA%\Programs\Schnittpult`.
 
+### Mac: installieren
+
+1. Auf der [Release-Seite](https://github.com/funboy1337/Schnittpult/releases/latest) das passende Disk-Image herunterladen:
+   - `Schnittpult-…-mac-arm64.dmg` für Macs mit Apple-Chip (M1, M2, M3 …),
+   - `Schnittpult-…-mac-intel.dmg` für ältere Macs mit Intel-Prozessor.
+
+   Welcher Chip drinsteckt, steht unter Menü  → *Über diesen Mac*.
+2. Das Disk-Image doppelklicken und **Schnittpult** auf den Ordner **Programme** ziehen. Danach das Disk-Image auswerfen.
+   Bitte nicht direkt aus dem Disk-Image starten: Dort kann sich das Schnittpult nicht selbst aktualisieren.
+3. **Erstes Öffnen:** Das Schnittpult ist nicht bei Apple beglaubigt (dafür bräuchte es ein kostenpflichtiges Entwicklerkonto). macOS meldet deshalb beim ersten Doppelklick, es könne nicht überprüfen, ob die App frei von Schadsoftware ist. Nur wenn die Datei wirklich von dieser Release-Seite stammt:
+   1. Die Meldung mit **„Fertig“** schließen (nicht „In den Papierkorb legen“).
+   2. Menü  → **Systemeinstellungen** → **Datenschutz & Sicherheit**, ganz nach unten zum Abschnitt **Sicherheit** blättern.
+   3. Dort steht ein Hinweis zu „Schnittpult“: **„Dennoch öffnen“** klicken, dann das Anmeldepasswort eingeben. Der Knopf ist etwa eine Stunde nach dem Öffnungsversuch zu sehen.
+   4. Noch einmal **„Öffnen“** bestätigen.
+
+   Danach startet das Schnittpult ganz normal per Doppelklick, aus dem Launchpad oder aus dem Dock. Unter macOS 14 geht es auch kürzer: im Ordner Programme bei gedrückter **ctrl**-Taste auf Schnittpult klicken, **„Öffnen“** wählen und noch einmal **„Öffnen“** bestätigen. Gatekeeper oder andere Schutzfunktionen bitte nie abschalten, das ist nicht nötig.
+4. Beim ersten Zugriff auf *Dokumente*, *Schreibtisch*, *Downloads*, einen USB-Stick oder ein Netzlaufwerk fragt macOS, ob das Schnittpult darauf zugreifen darf. Für Ordner mit Projekten oder Material **„Erlauben“** wählen. Nach einem Update kann macOS das einmal neu fragen.
+
+- **Aktualisieren:** geht von selbst, siehe „Updates“. Dazu muss das Schnittpult im Ordner *Programme* liegen (oder einem anderen Ordner, in den man schreiben darf).
+- **Entfernen:** Schnittpult aus dem Ordner *Programme* in den Papierkorb legen. Projekte und Videos bleiben unangetastet. Einstellungen und Zwischenspeicher liegen in `~/Library/Application Support/Schnittpult` und können ebenfalls gelöscht werden.
+- **Cloud-Ordner** (iCloud Drive, Dropbox, OneDrive unter `~/Library/CloudStorage`): Dateien, die nur online liegen, lädt das Schnittpult beim Scannen nicht herunter. Sie erscheinen mit „☁ nur online“ und werden erst beim Abspielen geladen.
+- Die Lizenzen der mitgelieferten Programme (ffmpeg, Qt, Python) stehen in `LIZENZEN.txt` im App-Paket (Rechtsklick auf Schnittpult → *Paketinhalt zeigen* → *Contents/Resources*).
+- Auf dem Mac heißen die Tastenkürzel **⌘** statt **Strg**, also z. B. ⌘S zum Speichern und ⌘Q zum Beenden. *Einstellungen* und *Über Schnittpult* stehen im Menü **Schnittpult** ganz links oben.
+
 ### Starten
 
 - Über das Anwendungsmenü bzw. Startmenü → **Schnittpult**.
@@ -59,6 +83,7 @@ Das installierte Schnittpult sucht beim Start und danach alle vier Stunden im Hi
 
 - Ein Klick darauf speichert alles, installiert und öffnet das Schnittpult wieder. Ohne Klick wird beim nächsten Beenden installiert. Mitten in der Arbeit startet nichts neu.
 - **Windows:** Während der Installation ist kurz ein Fenster mit Fortschrittsbalken zu sehen. Das Schnittpult bitte erst wieder starten, wenn es verschwunden ist.
+- **Mac:** Der Hinweis erscheint in einer schmalen Leiste oben im Fenster. Das Update prüft das neue Paket (Prüfsumme, Version, Signatur), bevor es das alte ersetzt. Läuft das Schnittpult aus dem Disk-Image oder fehlen Schreibrechte, sagt *Hilfe → Nach Updates suchen …*, was zu tun ist.
 - Projekte, Videos und Einstellungen fasst ein Update nicht an. Klappt es nicht, bleibt die alte Version in Betrieb. Nur wenn der Rechner genau während der Installation ausgeht, muss man den Installer eventuell noch einmal von Hand ausführen.
 - Unter **Hilfe** stehen die aktuelle Version, *Nach Updates suchen …* und der Schalter *Updates automatisch installieren*.
 - Ohne Internet läuft alles normal weiter. Abgefragt wird nur GitHub, ohne Anmeldung.
@@ -279,13 +304,16 @@ Hinweise:
 | Änderungen anderer kommen nicht an | Steht oben rechts „● Live“? Dann liegt es am Cloud-Programm: Läuft es, und ist der Ordner auf beiden Rechnern fertig synchronisiert? |
 | Beim Einfügen: „Nicht genug Platz im Projektordner“ | Auf dem Laufwerk mit dem Projektordner Platz schaffen, oder großes Material auf eine andere Festplatte legen und dort als Materialordner eintragen. Dann wird es nur verknüpft. |
 | Ziehen ins Fenster tut nichts, Hinweis „nicht direkt auf diesem Computer“ | Dateien vom Handy oder aus dem Netz erst in einen Ordner auf dem Rechner kopieren. |
+| Mac: „Schnittpult ist beschädigt und kann nicht geöffnet werden“ | Die Datei ist beim Herunterladen kaputtgegangen oder wurde verändert. Das Disk-Image noch einmal von der Release-Seite laden. |
+| Mac: Hilfe → Nach Updates suchen meldet „Disk-Image“ oder „geschützter Zwischenordner“ | Schnittpult in den Ordner *Programme* ziehen und von dort starten. |
+| Mac: Ordner lassen sich nicht öffnen, obwohl sie da sind | Menü  → Systemeinstellungen → Datenschutz & Sicherheit → *Dateien und Ordner*: beim Schnittpult die Ordner einschalten. |
 | Szene rechts zeigt kein Material | Prüfen, ob die ID im Skript genau stimmt (Groß-/Kleinschreibung). |
 
 ---
 
 ## 8. Für Entwickler: Bauen und Veröffentlichen
 
-Linux und Windows nutzen denselben Code. Alle Unterschiede stehen in `schnittpult/plattform.py`.
+Linux, Windows und macOS nutzen denselben Code. Alle Unterschiede stehen in `schnittpult/plattform.py`.
 
 - **Tests:** `python3 -m unittest discover -s tests`
 - **Selbsttest im echten Fenster:** `python3 werkzeuge/selbsttest.py selbsttest` (arbeitet auf einer Kopie des Beispielprojekts). Mit `SCHNITTPULT_PROXY=1` davor wird der Weg über Vorschauvideos erzwungen.
@@ -303,8 +331,17 @@ Linux und Windows nutzen denselben Code. Alle Unterschiede stehen in `schnittpul
    git tag v1.2.1 && git push origin v1.2.1
    ```
 
-Der Workflow prüft, ob die Marke zu `VERSION` passt, und übernimmt die schon getesteten Pakete dieses Stands; fehlen sie, baut und testet er neu. Das Release wird erst sichtbar, wenn beide Pakete und die Prüfsummen vollständig hochgeladen sind. Danach holen es sich die installierten Schnittpulte innerhalb weniger Stunden oder beim nächsten Start.
+Der Workflow prüft, ob die Marke zu `VERSION` passt, und übernimmt die schon getesteten Pakete dieses Stands; fehlen sie, baut und testet er neu. Das Release wird erst sichtbar, wenn alle drei Systeme grün sind und die vier Pakete (Linux, Windows, Mac Apple-Chip, Mac Intel) samt Prüfsummen vollständig hochgeladen sind. Danach holen es sich die installierten Schnittpulte innerhalb weniger Stunden oder beim nächsten Start.
 
 ### Windows von Hand
 
 Nur unter Windows, mit Python und Inno Setup 6: `pip install -r requirements.txt`, dann `python werkzeuge/windows/build.py`.
+
+### Mac von Hand
+
+Nur auf einem Mac mit macOS 14 oder neuer, Python 3.13 und den Xcode-Befehlszeilenwerkzeugen; zum Bauen von ffmpeg außerdem `nasm` und `pkgconf` (z. B. aus Homebrew; eingebunden wird davon nichts). Dann `pip install -r requirements.txt` und `python werkzeuge/mac/build.py`. Es entsteht ein Paket für den Prozessor des Rechners, auf dem gebaut wird.
+
+- **Zwei Pakete statt eines Universal-Pakets:** Jedes wird auf GitHub auf einem eigenen Rechner (Apple-Chip bzw. Intel) gebaut, installiert und im echten Fenster getestet. Ein Universal-Paket bräuchte jede Bibliothek, auch ffmpeg, in beiden Fassungen und wäre doppelt so groß, ließe sich aber nur auf einem der beiden Prozessoren testen.
+- **macOS 14** ist die Untergrenze, weil Qt/PySide 6.12 nur dafür Pakete anbietet. Der Bau prüft das bei jeder Programmdatei.
+- **ffmpeg** wird aus den Quellen gebaut (`werkzeuge/mac/ffmpeg.sh`, feste Prüfsummen), nur mit LGPL-Teilen, dazu libvpx für die WebM-Vorschau und opus für deren Ton.
+- **Signatur:** ad hoc, nicht notarisiert (kein Apple-Entwicklerkonto). Deshalb der Weg über *Datenschutz & Sicherheit* beim ersten Öffnen.

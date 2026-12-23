@@ -30,7 +30,7 @@ import plattform
 from plattform import sicher_schreiben, text_lesen
 
 HIER = Path(__file__).resolve().parent
-STATIC = HIER / "static"
+STATIC = (HIER / "static").resolve()  # im Mac-App-Paket ein Verweis von Contents/Frameworks nach Contents/Resources
 
 MEDIEN_ENDUNGEN = {
     ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".mts", ".m2ts", ".mxf", ".ogv",

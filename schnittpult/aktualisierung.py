@@ -10,6 +10,7 @@ import hashlib
 import http.client
 import json
 import os
+import platform
 import re
 import shutil
 import ssl
@@ -50,8 +51,17 @@ def neuer(a, b) -> bool:
     return bool(a and b and a > b)
 
 
-def paketname(version: str, windows=plattform.WINDOWS) -> str:
-    return f"Schnittpult-{version}-" + ("windows-setup.exe" if windows else "linux.tar.gz")
+def mac_arch(maschine: str | None = None) -> str:
+    """Zwei Mac-Pakete: Apple Silicon (arm64) und Intel. Unter Rosetta meldet Python x86_64, das Intel-Paket läuft dort."""
+    return "arm64" if (maschine or platform.machine()) == "arm64" else "intel"
+
+
+def paketname(version: str, windows=plattform.WINDOWS, mac=plattform.MAC, arch=None) -> str:
+    if windows:
+        return f"Schnittpult-{version}-windows-setup.exe"
+    if mac:
+        return f"Schnittpult-{version}-mac-{arch or mac_arch()}.dmg"
+    return f"Schnittpult-{version}-linux.tar.gz"
 
 
 # ------------------------------------------------------------ Netz
@@ -205,8 +215,33 @@ def suchen(ordner: Path, aktuell: str, manuell=False) -> dict | None:
 
 # ------------------------------------------------------------ Einspielen
 
+def mac_paket(programm: Path | None = None, frozen=None) -> Path | None:
+    """macOS: das laufende Schnittpult.app, oder None außerhalb eines App-Pakets."""
+    frozen = getattr(sys, "frozen", False) if frozen is None else frozen
+    if not frozen:
+        return None
+    teile = Path(programm or sys.executable).resolve().parents  # …/Schnittpult.app/Contents/MacOS/Schnittpult
+    return teile[2] if len(teile) > 2 and teile[2].suffix == ".app" else None
+
+
+def mac_hindernis(paket: Path) -> str | None:
+    """Warum sich dieses App-Paket nicht selbst austauschen kann, oder None."""
+    s = str(paket)
+    if s.startswith("/Volumes/"):
+        return "Das Schnittpult läuft direkt aus dem Disk-Image. Bitte in den Ordner „Programme“ ziehen und von dort starten."
+    if "/AppTranslocation/" in s:
+        return ("macOS führt das Schnittpult aus einem geschützten Zwischenordner aus. Bitte im Finder in den Ordner "
+                "„Programme“ ziehen und von dort starten.")
+    if not (os.access(paket.parent, os.W_OK) and os.access(paket, os.W_OK)):
+        return f"Keine Schreibrechte für {paket.parent}. Updates bitte von Hand installieren."
+    return None
+
+
 def programmordner() -> Path | None:
     """Ordner der Installation, oder None, wenn das Programm aus dem Quellordner o. Ä. läuft."""
+    if plattform.MAC:
+        p = mac_paket()
+        return p if p and not mac_hindernis(p) else None
     if plattform.WINDOWS:
         o = Path(sys.executable).resolve().parent
         return o if getattr(sys, "frozen", False) and (o / "unins000.exe").exists() else None
@@ -237,6 +272,8 @@ def installieren(ordner: Path, stand: dict, neustart: bool) -> bool:
             _weg(paket)
             return False
         stand_schreiben(ordner, {**stand, "versuche": stand["versuche"] + 1})
+        if plattform.MAC:
+            return mac_einspielen(paket, programmordner(), stand["version"], neustart, ordner)
         if plattform.WINDOWS:
             import ctypes
             ctypes.windll.kernel32.SetDllDirectoryW(None)  # PyInstaller-Einstellung nicht an den Installer vererben
@@ -245,6 +282,55 @@ def installieren(ordner: Path, stand: dict, neustart: bool) -> bool:
         return _linux_einspielen(paket, ordner / "entpackt")
     except Exception:  # auch EOFError/zlib.error bei kaputten Archiven: Ein Update darf das Beenden nie stören
         return False
+
+
+MAC_AUSTAUSCH = r"""#!/bin/sh
+# Schnittpult-Update für macOS. Läuft nach dem Programmende: pid dmg ziel neustart version
+pid=$1; dmg=$2; ziel=$3; neustart=$4; version=$5
+i=0
+while kill -0 "$pid" 2>/dev/null && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+alt="$ziel.alt"; neu="$ziel.neu"
+mnt=$(mktemp -d "${TMPDIR:-/tmp}/schnittpult-dmg.XXXXXX") || exit 1
+starten() { if [ "$neustart" = 1 ]; then open "$ziel"; fi; }
+abbruch() {
+  echo "FEHLER: $1"
+  hdiutil detach -quiet "$mnt" >/dev/null 2>&1; rmdir "$mnt" 2>/dev/null; rm -rf "$neu"
+  starten; exit 1
+}
+n=0
+until hdiutil attach -nobrowse -readonly -noautoopen -quiet -mountpoint "$mnt" "$dmg"; do
+  n=$((n+1)); [ $n -ge 5 ] && abbruch "Disk-Image lässt sich nicht öffnen"; sleep 2
+done
+rm -rf "$neu"
+ditto "$mnt/Schnittpult.app" "$neu" || abbruch "Kopieren aus dem Disk-Image fehlgeschlagen"
+n=0
+until hdiutil detach -quiet "$mnt"; do n=$((n+1)); [ $n -ge 5 ] && break; sleep 1; done
+rmdir "$mnt" 2>/dev/null
+[ "$(plutil -extract CFBundleShortVersionString raw "$neu/Contents/Info.plist")" = "$version" ] || abbruch "falsche Version im Paket"
+codesign --verify --deep --strict "$neu" || abbruch "Signatur ungültig"
+rm -rf "$alt"
+mv "$ziel" "$alt" || abbruch "altes Programm lässt sich nicht verschieben (Rechte oder App-Verwaltung)"
+if ! mv "$neu" "$ziel"; then mv "$alt" "$ziel"; abbruch "neues Programm lässt sich nicht einsetzen"; fi
+rm -rf "$alt"
+echo "FERTIG: $version"
+starten
+"""
+
+
+def mac_einspielen(paket: Path, ziel: Path | None, version: str, neustart: bool, ordner: Path) -> bool:
+    """Startet das Austauschskript, das auf das Programmende wartet. Scheitert etwas, bleibt die alte Version."""
+    if not ziel:
+        return False
+    skript = ordner / "austauschen.sh"
+    skript.write_text(MAC_AUSTAUSCH, "utf-8")
+    with open(ordner / "installation.log", "ab") as log:
+        subprocess.Popen(["/bin/sh", str(skript), str(os.getpid()), str(paket), str(ziel), "1" if neustart else "0", version],
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, close_fds=True)
+    return True
+
+
+def mac_oeffnen(ziel: Path):
+    subprocess.Popen(["open", "-n", str(ziel)], stdin=subprocess.DEVNULL, start_new_session=True)
 
 
 def _linux_einspielen(paket: Path, ziel: Path) -> bool:
