@@ -27,11 +27,15 @@ class Beenden(unittest.TestCase):
         self.projekt, self.zweites = self.h / "Eins", self.h / "Zwei"
         for p in (self.projekt, self.zweites):
             shutil.copytree(BASIS / "beispielprojekt", p, ignore=shutil.ignore_patterns(".cache"))
-        konfig = self.h / "konfig" / "schnittpult"
+        if sys.platform == "darwin":  # Einstellungen und Daten liegen dort zusammen in ~/Library/Application Support
+            konfig = self.daten = self.h / "Library" / "Application Support" / "Schnittpult"
+        else:
+            konfig, self.daten = self.h / "konfig" / "schnittpult", self.h / "daten" / "schnittpult"
         konfig.mkdir(parents=True)
         (konfig / "live.json").write_text(json.dumps({"an": live, "name": "", "geraet": "ab" * 8}), "utf-8")
-        umgebung = {**os.environ, "HOME": str(self.h), "XDG_DATA_HOME": str(self.h / "daten"), "XDG_CONFIG_HOME": str(self.h / "konfig"),
-                    "QT_QPA_PLATFORM": "offscreen"}
+        umgebung = {**os.environ, "HOME": str(self.h), "XDG_DATA_HOME": str(self.h / "daten"), "XDG_CONFIG_HOME": str(self.h / "konfig")}
+        if sys.platform != "darwin":  # macOS: mit offscreen auf GitHub durchweg rot; dort gibt es eine echte Bildschirmsitzung
+            umgebung["QT_QPA_PLATFORM"] = "offscreen"
         umgebung.pop("SCHNITTPULT_SELBSTTEST", None)
         with open(self.h / "log.txt", "w+", encoding="utf-8") as log:
             p = subprocess.Popen([sys.executable, str(BASIS / "tests/beenden_fahrer.py"), PROGRAMM, fall, str(self.projekt),
@@ -55,7 +59,7 @@ class Beenden(unittest.TestCase):
         return "".join(p.read_text("utf-8") for p in (projekt or self.projekt).glob(art))
 
     def sicherungen(self):
-        return "".join(p.read_text("utf-8") for p in (self.h / "daten/schnittpult/sicherungen").rglob("*") if p.is_file())
+        return "".join(p.read_text("utf-8") for p in (self.daten / "sicherungen").rglob("*") if p.is_file())
 
     # ---- Laden
     def test_tippen_waehrend_des_ladens(self):
