@@ -226,7 +226,7 @@ def mac_paket(programm: Path | None = None, frozen=None) -> Path | None:
 
 def mac_hindernis(paket: Path) -> str | None:
     """Warum sich dieses App-Paket nicht selbst austauschen kann, oder None."""
-    s = str(paket)
+    s = paket.as_posix()
     if s.startswith("/Volumes/"):
         return "Das Schnittpult läuft direkt aus dem Disk-Image. Bitte in den Ordner „Programme“ ziehen und von dort starten."
     if "/AppTranslocation/" in s:
