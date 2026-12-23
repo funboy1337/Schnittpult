@@ -51,8 +51,11 @@ class Beenden(unittest.TestCase):
         self.gesehen = [(d["was"], d["wert"]) for d in (json.loads(z) for z in self.log.splitlines() if z.startswith('{"was"'))]
         self.assertEqual(code, 0, self.log)
         # Beim Beenden trennt der Browserteil auch leere Verbindungen, das meldet socketserver und ist in Ordnung
-        rest = [b for b in re.split(r"^-{40}$", self.log, flags=re.M) if "\nConnectionResetError" not in b]
-        self.assertNotIn("Traceback", "".join(rest))
+        # (unter macOS heißt dieselbe Trennung oft BrokenPipeError)
+        rest = [b for b in re.split(r"^-{40}$", self.log, flags=re.M)
+                if not re.search(r"\n(ConnectionResetError|BrokenPipeError|ConnectionAbortedError)", b)]
+        fehler = [b for b in rest if "Traceback" in b]
+        self.assertEqual(fehler, [], "\n".join(b[-3000:] for b in fehler))
         return dict(self.gesehen)
 
     def text(self, projekt=None, art="skript/*.md"):
