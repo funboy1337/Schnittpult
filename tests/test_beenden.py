@@ -23,7 +23,7 @@ class Beenden(unittest.TestCase):
     def fahren(self, fall, live=True, frist=60):
         t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(t.cleanup)
-        self.h = Path(t.name)
+        self.h = Path(t.name).resolve()  # macOS: /var ist ein Verweis auf /private/var
         self.projekt, self.zweites = self.h / "Eins", self.h / "Zwei"
         for p in (self.projekt, self.zweites):
             shutil.copytree(BASIS / "beispielprojekt", p, ignore=shutil.ignore_patterns(".cache"))

@@ -178,7 +178,7 @@ class Netz(unittest.TestCase):
         self.nichts_da()
 
 
-@unittest.skipIf(plattform.WINDOWS, "Linux-Paket; Windows prüft werkzeuge/windows/updatetest.py")
+@unittest.skipIf(plattform.WINDOWS or plattform.MAC, "Linux-Paket; Windows und Mac prüfen werkzeuge/*/updatetest.py")
 class EchtesUpdate(unittest.TestCase):
     """Baut zwei Versionen, installiert die alte in einen Wegwerfordner und lässt sie sich selbst aktualisieren."""
 
