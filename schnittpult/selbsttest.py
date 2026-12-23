@@ -162,16 +162,29 @@ def starten(f, aus: Path):
                    QDropEvent(QPointF(300, 300), arten, md, knopf, taste)):
             QApplication.sendEvent(f.ansicht.focusProxy() or f.ansicht, ev)
             kopie = kopie and ev.isAccepted() and ev.dropAction() == Qt.DropAction.CopyAction
+        notiere("Einfügen: Ziehen als Kopie angenommen", kopie)
         r = yield from js_bis("document.querySelector('#dialog').open && !!document.querySelector('#dialog select[name=ordner]')", bool)
+        notiere("Einfügen: Dialog erscheint", r, "" if r else (yield ("js", "JSON.stringify({dialog: document.querySelector('#dialog').open, "
+                                                                     "titel: (document.querySelector('#dialog h2') || {}).textContent, toast: document.querySelector('#toast').textContent})")))
         yield ("js", "document.querySelector('#dialog button[value=ok]').click()")
-        yield from js_bis("E.lage.length === 0 && !document.querySelector('#kopieren')", bool)
-        yield ("warte", 300)
         rel = "material/roh/Eingefügt Ä.mp4"
-        d = json.loads((f.wurzel / "szenen" / "S01.json").read_text("utf-8"))
         ziel = f.wurzel / rel
-        notiere("Datei ins Fenster gezogen, kopiert und an S01 gehängt",
-                kopie and r and any(c["pfad"] == rel for c in d["clips"]) and ziel.is_file()
-                and ziel.read_bytes() == aussen.read_bytes() and aussen.is_file(), rel)
+
+        def eingetragen():
+            try:
+                return any(c["pfad"] == rel for c in json.loads((f.wurzel / "szenen" / "S01.json").read_text("utf-8"))["clips"])
+            except (OSError, ValueError):
+                return False
+        # auf den Zustand warten: Server fertig und bestätigt, Seite ohne offene Aufträge (höchstens 60 s)
+        for _ in range(600):
+            seite = yield ("js", "JSON.stringify({lage: E.lage, gesendet: E.gesendet, kasten: !!document.querySelector('#kopieren'), "
+                                 "toast: document.querySelector('#toast').textContent})")
+            server_lage = server.Handler.projekt.kopierer.lage()
+            if not server_lage and seite and json.loads(seite)["gesendet"] and not json.loads(seite)["lage"]:
+                break
+            yield ("warte", 100)
+        notiere("Einfügen: Datei kopiert, Original bleibt", ziel.is_file() and ziel.read_bytes() == aussen.read_bytes() and aussen.is_file())
+        notiere("Einfügen: an S01 gehängt", eingetragen(), rel if eingetragen() else f"Seite {seite} · Server {server_lage}")
 
         # 9) Schließen über das Menü (speichert vorher)
         ergebnis["ende"] = time.strftime("%H:%M:%S")
