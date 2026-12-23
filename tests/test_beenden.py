@@ -153,8 +153,9 @@ class Beenden(unittest.TestCase):
 
     def test_sofort_nach_dem_einfuegen_schliessen(self):
         e = self.fahren("sofort_schliessen")
-        self.assertTrue(e["frage"])
-        self.assertIn("material/roh/sofort.mp4", self.clips())
+        hinweis = f"Clips: {self.clips()}\n{self.log[-4000:]}"
+        self.assertIn("material/roh/sofort.mp4", self.clips(), hinweis)  # zuerst: ging der Auftrag verloren?
+        self.assertTrue(e.get("frage"), hinweis)
 
     def test_kopieren_waehrend_wechsel_und_neuladen(self):
         e = self.fahren("kopieren_unterwegs_wechseln", live=False)

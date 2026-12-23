@@ -20,6 +20,11 @@ HIER = Path(__file__).resolve().parent
 DIST = BASIS / "dist"
 APP = DIST / "Schnittpult.app"
 ARCH = platform.machine()  # arm64 oder x86_64; jedes Paket wird auf seinem eigenen Rechner gebaut
+# Älteste macOS-Version: die der Qt-6.12-Frameworks (minos 14.4). Die Python-Erweiterungen von PySide6/shiboken6
+# tragen 26.0, obwohl das Wheel „macosx_14_0“ heißt; macOS prüft das bei Bibliotheken nicht (sie laufen auf GitHub
+# unter macOS 15). Sie werden deshalb nur gemeldet. Alles andere muss mit dieser Grenze auskommen.
+MINDESTENS = "14.4"
+NUR_MELDEN = ("PySide6/", "shiboken6/")
 
 
 def version() -> str:
@@ -71,7 +76,7 @@ def programm():
     lizenzen()
     shutil.rmtree(APP, ignore_errors=True)
     lauf(sys.executable, "-m", "PyInstaller", "--noconfirm", "--clean", "--distpath", DIST, "--workpath", BASIS / "build",
-         HIER / "schnittpult.spec", cwd=BASIS, env={**os.environ, "SCHNITTPULT_ARCH": ARCH, "MACOSX_DEPLOYMENT_TARGET": "14.0"})
+         HIER / "schnittpult.spec", cwd=BASIS, env={**os.environ, "SCHNITTPULT_ARCH": ARCH, "SCHNITTPULT_MINDESTENS": MINDESTENS, "MACOSX_DEPLOYMENT_TARGET": "14.0"})
     # Alles ist an seinem Platz: erst jetzt signieren. Jede spätere Änderung macht die Signatur ungültig.
     lauf("codesign", "--force", "--deep", "--sign", "-", "--timestamp=none", APP)
     pruefen()
@@ -83,8 +88,12 @@ def pruefen():
     v = subprocess.run(["plutil", "-extract", "CFBundleShortVersionString", "raw", plist], capture_output=True, text=True).stdout.strip()
     if v != version():
         sys.exit(f"Info.plist nennt {v!r}, erwartet {version()}")
-    # Jede Mach-O-Datei: richtige Architektur, Untergrenze höchstens macOS 14, keine Abhängigkeit außerhalb des Pakets
-    fehler = []
+    # Jede Mach-O-Datei: richtige Architektur, Untergrenze höchstens MINDESTENS, keine Abhängigkeit außerhalb des Pakets
+    fehler, gemeldet = [], {}
+    grenze = tuple(int(x) for x in MINDESTENS.split("."))
+    minos = subprocess.run(["plutil", "-extract", "LSMinimumSystemVersion", "raw", plist], capture_output=True, text=True).stdout.strip()
+    if minos != MINDESTENS:
+        sys.exit(f"Info.plist nennt macOS {minos!r}, erwartet {MINDESTENS}")
     for p in APP.rglob("*"):
         if p.is_symlink() or not p.is_file() or not os.access(p, os.X_OK) and p.suffix not in (".dylib", ".so"):
             continue
@@ -95,12 +104,18 @@ def pruefen():
             fehler.append(f"{p}: {art.strip()}")
         aus = subprocess.run(["otool", "-l", "-arch", ARCH, p], capture_output=True, text=True).stdout
         for m in re.finditer(r"minos (\d+)\.(\d+)", aus):
-            if (int(m.group(1)), int(m.group(2))) > (14, 0):
-                fehler.append(f"{p}: verlangt macOS {m.group(1)}.{m.group(2)}")
+            if (int(m.group(1)), int(m.group(2))) > grenze:
+                rel = p.relative_to(APP / "Contents" / "Frameworks").as_posix() if "Frameworks" in p.parts else p.name
+                if rel.startswith(NUR_MELDEN) and rel.endswith((".so", ".dylib")) and "/Qt/lib/" not in rel:
+                    gemeldet.setdefault(f"{m.group(1)}.{m.group(2)}", []).append(p.name)
+                else:
+                    fehler.append(f"{p}: verlangt macOS {m.group(1)}.{m.group(2)}, erlaubt ist {MINDESTENS}")
         for zeile in subprocess.run(["otool", "-L", "-arch", ARCH, p], capture_output=True, text=True).stdout.splitlines()[1:]:
             z = zeile.strip()
             if z.startswith(("/opt/homebrew", "/usr/local", "/Users/")):
                 fehler.append(f"{p}: hängt an {z}")
+    for v, namen in gemeldet.items():
+        print(f"Hinweis: {len(namen)} PySide-Erweiterungen tragen minos {v} (nicht durchgesetzt), z. B. {namen[:3]}")
     if fehler:
         sys.exit("Prüfung des App-Pakets:\n" + "\n".join(fehler[:40]))
     print("App-Paket geprüft:", APP, ARCH)

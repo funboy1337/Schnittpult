@@ -7,6 +7,7 @@ BASIS = Path(SPECPATH).parent.parent
 Q = BASIS / "schnittpult"
 VERSION = re.search(r'^VERSION = "(.+?)"', (Q / "app.py").read_text("utf-8"), re.M).group(1)
 ARCH = os.environ["SCHNITTPULT_ARCH"]  # arm64 oder x86_64: zwei getrennte Pakete
+MINDESTENS = os.environ["SCHNITTPULT_MINDESTENS"]  # aus build.py
 
 a = Analysis(
     [str(Q / "app.py")],
@@ -42,7 +43,7 @@ app = BUNDLE(
         "CFBundleDisplayName": "Schnittpult",
         "CFBundleShortVersionString": VERSION,
         "CFBundleVersion": VERSION,
-        "LSMinimumSystemVersion": "14.0",  # Untergrenze von Qt/PySide 6.12 (Wheels für macOS 14)
+        "LSMinimumSystemVersion": MINDESTENS,
         "NSHighResolutionCapable": True,
         "LSApplicationCategoryType": "public.app-category.video",
         "CFBundleDevelopmentRegion": "de",

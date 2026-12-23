@@ -173,7 +173,7 @@ jobs:
           cache-dependency-path: requirements.txt
       - name: Werkzeuge zum Bauen von ffmpeg (werden nicht eingebunden)
         run: brew install nasm pkgconf
-      - uses: actions/cache@v6
+      - uses: actions/cache/restore@v6
         id: ffmpeg
         with:
           path: schnittpult/ffmpeg
@@ -181,6 +181,11 @@ jobs:
       - name: ffmpeg aus den Quellen bauen
         if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: python werkzeuge/mac/build.py ffmpeg
+      - uses: actions/cache/save@v6  # gleich speichern, auch wenn später ein Test scheitert
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        with:
+          path: schnittpult/ffmpeg
+          key: ffmpeg-mac-${{ matrix.paket }}-${{ hashFiles('werkzeuge/mac/ffmpeg.sh') }}
       - run: python -m pip install -r requirements.txt
       - name: Tests
         timeout-minutes: 35

@@ -10,7 +10,7 @@ Alles liegt als normale Dateien in einem Ordner. Den Ordner kann man über Git, 
 
 Das Schnittpult ist ein **eigenes Programm mit eigenem Fenster**, wie andere Programme auch. Es braucht keinen Browser und kein Terminal.
 
-Es läuft unter **Linux** (CachyOS/Arch), **Windows 10/11** und **macOS 14 (Sonoma) oder neuer**. Projektordner lassen sich zwischen allen dreien austauschen, auch mit Umlauten in Dateinamen.
+Es läuft unter **Linux** (CachyOS/Arch), **Windows 10/11** und **macOS 14.4 (Sonoma) oder neuer**. Projektordner lassen sich zwischen allen dreien austauschen, auch mit Umlauten in Dateinamen.
 
 ### Linux: einmalig einrichten
 
@@ -339,9 +339,9 @@ Nur unter Windows, mit Python und Inno Setup 6: `pip install -r requirements.txt
 
 ### Mac von Hand
 
-Nur auf einem Mac mit macOS 14 oder neuer, Python 3.13 und den Xcode-Befehlszeilenwerkzeugen; zum Bauen von ffmpeg außerdem `nasm` und `pkgconf` (z. B. aus Homebrew; eingebunden wird davon nichts). Dann `pip install -r requirements.txt` und `python werkzeuge/mac/build.py`. Es entsteht ein Paket für den Prozessor des Rechners, auf dem gebaut wird.
+Nur auf einem Mac mit macOS 14.4 oder neuer, Python 3.13 und den Xcode-Befehlszeilenwerkzeugen; zum Bauen von ffmpeg außerdem `nasm` und `pkgconf` (z. B. aus Homebrew; eingebunden wird davon nichts). Dann `pip install -r requirements.txt` und `python werkzeuge/mac/build.py`. Es entsteht ein Paket für den Prozessor des Rechners, auf dem gebaut wird.
 
 - **Zwei Pakete statt eines Universal-Pakets:** Jedes wird auf GitHub auf einem eigenen Rechner (Apple-Chip bzw. Intel) gebaut, installiert und im echten Fenster getestet. Ein Universal-Paket bräuchte jede Bibliothek, auch ffmpeg, in beiden Fassungen und wäre doppelt so groß, ließe sich aber nur auf einem der beiden Prozessoren testen.
-- **macOS 14** ist die Untergrenze, weil Qt/PySide 6.12 nur dafür Pakete anbietet. Der Bau prüft das bei jeder Programmdatei.
+- **macOS 14.4** ist die Untergrenze, weil die Qt-6.12-Bibliotheken das verlangen. Der Bau prüft das bei jeder Programmdatei. Getestet wird auf GitHub unter macOS 15; ältere Versionen sind ungeprüft.
 - **ffmpeg** wird aus den Quellen gebaut (`werkzeuge/mac/ffmpeg.sh`, feste Prüfsummen), nur mit LGPL-Teilen, dazu libvpx für die WebM-Vorschau und opus für deren Ton.
 - **Signatur:** ad hoc, nicht notarisiert (kein Apple-Entwicklerkonto). Deshalb der Weg über *Datenschutz & Sicherheit* beim ersten Öffnen.
