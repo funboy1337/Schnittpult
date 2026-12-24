@@ -56,7 +56,10 @@ class Ablauf:
         yield "js", ("window.fehler = []; addEventListener('error', (e) => fehler.push(e.message));"
                      "addEventListener('unhandledrejection', (e) => fehler.push(String(e.reason && e.reason.stack || e.reason)))")
         yield from getattr(self, fall)()
-        self.pruefe("keine Fehler im Skript der Seite", *(lambda x: (not x, x))((yield "js", "return fehler")))
+        # Hinweis des Browsers, kein Fehler: Eine Größenänderung wird erst im nächsten Bild gemeldet. Viele davon wären eine Schleife.
+        alle = yield "js", "return fehler"
+        echte = [x for x in alle or [] if not x.startswith("ResizeObserver loop")]
+        self.pruefe("keine Fehler im Skript der Seite", alle is not None and not echte and len(alle) < 10, alle)
         yield "js", "await kapitelSpeichern(); await szeneSpeichern()"
         self.f.close()
 
