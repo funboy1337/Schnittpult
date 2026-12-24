@@ -177,6 +177,18 @@ def ersetzen(quelle: Path, ziel: Path, windows=WINDOWS, frist=3.0):
             pause = min(pause * 2, 0.4)
 
 
+def entfernen(p: Path, windows=WINDOWS, frist=3.0):
+    """Löschen, unter Windows mit derselben Geduld wie beim Ersetzen."""
+    ende = time.monotonic() + frist
+    while True:
+        try:
+            return os.unlink(p)
+        except PermissionError:
+            if not windows or time.monotonic() > ende:
+                raise
+            time.sleep(0.05)
+
+
 def sicher_schreiben(p: Path, daten: bytes):
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_name(f".{p.name}.tmp{os.getpid()}")

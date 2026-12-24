@@ -298,7 +298,7 @@ class Waechter(QObject):
     def ergaenzen(self):
         """Ersetzte Dateien fallen aus der Überwachung, neue kommen hinzu."""
         soll = [self.wurzel, self.wurzel / "projekt.json"]
-        for o, muster in (("skript", "*.md"), ("szenen", "*.json"), ("anwesenheit", "*.json")):
+        for o, muster in (("skript", "*.md"), ("szenen", "*.json"), ("anwesenheit", "*.json"), ("papierkorb", "*")):
             soll += [self.wurzel / o, *(self.wurzel / o).glob(muster)]
         fehlt = {str(p) for p in soll if p.exists()} - set(self.w.files()) - set(self.w.directories())
         if fehlt:
@@ -489,6 +489,7 @@ class Hauptfenster(QMainWindow):
         for i, (text, name) in enumerate([("Skript", "skript"), ("Übersicht", "uebersicht"),
                                           ("Material scannen", "scan"), ("Quellraster && Projekt", "einstellungen")], 1):
             self.aktion(a, text, lambda _=False, n=name: self.js(f"SP.ansicht('{n}')"), f"Ctrl+{i}", "ansicht-" + name)
+        self.aktion(a, "Papierkorb", lambda: self.js("SP.papierkorb()"), "Ctrl+5", "ansicht-papierkorb")
         a.addSeparator()
         self.aktion(a, "Bearbeiten / Lesen umschalten", lambda: self.js("SP.ansicht('skript').then(()=>SP.modus())"),
                     "Ctrl+E", "modus")

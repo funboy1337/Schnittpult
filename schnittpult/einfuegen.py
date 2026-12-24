@@ -257,7 +257,7 @@ class Kopierer:
         """Gleicher Inhalt schon im Projektordner? Externe Materialordner zählen nicht: Was nur dort liegt, hätten die anderen nicht."""
         import server
         for wurzel, ordner, dateien in os.walk(self.P.wurzel):
-            ordner[:] = [o for o in ordner if not o.startswith(".")]
+            ordner[:] = [o for o in ordner if not o.startswith(".") and Path(wurzel) / o != self.P.papierkorb.ordner]
             for f in dateien:
                 if f.startswith(".") or Path(f).suffix.lower() not in server.MEDIEN_ENDUNGEN:
                     continue

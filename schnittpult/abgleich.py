@@ -195,6 +195,7 @@ class Abgleich:
         self.zaehler = 0
         self.fremd_gesehen: dict[str, str] = {}
         self.anwesend_alt = []
+        self.papierkorb: list = []            # Einträge mit Änderungszeit
         self.voll_um = -1e9
         self.wecker = threading.Event()
         self.ende = self.abgemeldet = False
@@ -294,6 +295,8 @@ class Abgleich:
                     self.neu_seit.pop(rel, None)
                     del self.fort[rel]
                     geaendert = True
+                    if rel.startswith("szenen/") and self.P.papierkorb.geloescht(Path(rel).stem):
+                        self.linien.pop(rel, None)  # eine spätere Szene mit derselben Kennung ist eine andere
             for rel in [r for r in self.unfertig if r not in dateien]:
                 del self.unfertig[rel]
             if geaendert:
@@ -301,6 +304,10 @@ class Abgleich:
                 self._umbenannt_suchen()
             geaendert |= self._geschlossene()
             geaendert |= self._geraete_lesen(erstmals)
+            papierkorb = self.P.papierkorb.kennung()
+            anders = papierkorb != self.papierkorb
+            self.papierkorb = papierkorb
+            geaendert |= self.P.papierkorb.nachsehen(anders) or anders
             self._melden()
             if geaendert and not erstmals:
                 self._neu()
@@ -538,7 +545,8 @@ class Abgleich:
             if rel in self.fort or rel in self.unfertig:
                 return {"warten": True}
             if f is None or not (self.wurzel / rel).exists():
-                return {"aktuell": True} if not version else {"weg": True} if f is None else {"warten": True}
+                e = art == "kapitel" and f is None and self.P.papierkorb.geloeschtes_kapitel(Path(rel).name)
+                return {"aktuell": True} if not version else {"weg": True, **({"papierkorb": e} if e else {})} if f is None else {"warten": True}
             if f["version"] == version:
                 self.ueberschneidung.pop(rel, None)
                 return {"aktuell": True}
@@ -679,6 +687,16 @@ class Abgleich:
                 self._kopien_suchen()
             self._neu()
             return self.stand[rel]["version"]
+
+    def loeschen(self, rel):
+        """Eigenes Löschen (Papierkorb): gilt sofort, ohne die Wartezeit für verschwundene Dateien."""
+        with self.lock:
+            plattform.entfernen(self.wurzel / rel)
+            for d in (self.stand, self.linien, self.unfertig, self.fort, self.ueberschneidung, self.neu_seit):
+                d.pop(rel, None)
+            self._entwurf(rel)
+            self._kopien_suchen()
+            self._neu()
 
     # ------------------------------------------------------------ Kopien und umbenannte Kapitel
     def _kopien_suchen(self):
@@ -867,6 +885,7 @@ class Abgleich:
                 "ueberschneidungen": [{"art": self.art(r), "name": Path(r).name if r.startswith("skript/") else Path(r).stem}
                                       for r in self.ueberschneidung],
                 "umbenannt": {Path(a).name: Path(n).name for a, n in self.umbenannt.items()},
+                "papierkorb": self.papierkorb,
                 "wartet": sorted(r for r, u in self.unfertig.items() if jetzt - u["seit"] > 2), "hinweise": self.hinweise,
             }
 

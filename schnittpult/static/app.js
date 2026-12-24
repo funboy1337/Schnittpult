@@ -55,6 +55,15 @@ function toast(text, fehler = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => (t.hidden = true), fehler ? 6000 : 2500);
 }
+function toastMitKnopf(text, knopf, tu) {
+  toast(text + " ·");
+  const b = document.createElement("button");
+  b.textContent = knopf;
+  b.addEventListener("click", tu, { once: true });
+  $("#toast").append(b);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ($("#toast").hidden = true), 10000);
+}
 
 function dialog(titel, inhaltHtml, knoepfe = [["ok", "OK", "primaer"]], vorbereiten) {
   const d = $("#dialog");
@@ -234,6 +243,7 @@ async function start() {
   const breite = localStorage.getItem("schnittpult.breite");
   if (breite) document.documentElement.style.setProperty("--links-breite", breite);
   liveStarten();
+  papierkorbHolen();
   einfuegenPruefen();  // nach dem Neuladen: was der Server inzwischen kopiert hat
 }
 
@@ -537,11 +547,8 @@ window.addEventListener("beforeunload", (e) => {
 $("#szene-einfuegen").addEventListener("click", async () => {
   if (editor.readOnly) return toast("Erst muss ein Kapitel geladen sein.", true);
   if (S.modus !== "edit") modusSetzen("edit");
-  const ueb = await api("GET", "/api/uebersicht");
-  const ids = ueb.kapitel.flatMap((k) => k.szenen.map((s) => s.id)).concat(S.szenen.map((s) => s.id));
-  let n = 1;
-  ids.forEach((id) => { const m = /^S(\d+)/i.exec(id); if (m) n = Math.max(n, Number(m[1]) + 1); });
-  const id = "S" + String(n).padStart(2, "0");
+  let id;  // vergibt der Datenteil: Er kennt auch Kennungen im Papierkorb und Daten ohne Text
+  try { id = (await api("POST", "/api/szenen-id", { ids: S.szenen.map((s) => s.id) })).id; } catch (e) { return toast(e.message, true); }
   // an Zeilenanfang nach der aktuellen Szene einfügen
   const z = zeileAmCursor();
   const drin = szeneBeiZeile(z);
@@ -634,6 +641,7 @@ function szeneHalten() {  // true: nicht wechseln
 }
 /** Cursor oder Scrollen ist in einer anderen Szene angekommen. Nach einem Fehler nicht bei jedem Schritt neu versuchen. */
 function szeneFolgen(sid) {
+  if (szeneOffen && S.daten && (L.szeneWeg || L.verschwunden === S.daten.id)) return;  // darüber wird gerade entschieden
   if (!szeneHaengt() || performance.now() - szeneGescheitert > 5000) szeneWaehlen(sid);
 }
 async function szeneWaehlen(sid) {
@@ -658,7 +666,8 @@ async function szeneWaehlen(sid) {
     if (nr !== ladeZaehler || szeneHalten()) return;
   }
   S.daten = d;
-  L.szeneKonflikt = null;
+  L.szeneKonflikt = L.szeneWeg = L.verschwunden = null;
+  leistenZeichnen();
   panelZeichnen();
   if (L.an && ((L.lage.szenen[sid] || {}).version || "") !== d.version) reihe("szene", () => szeneAbgleichen());
 }
@@ -685,7 +694,7 @@ function szeneSpeichern() {
 }
 async function szeneSichern() {
   for (let i = 0; i < 10; i++) {
-    if (!szeneOffen || !S.daten) return;
+    if (!szeneOffen || !S.daten || L.szeneWeg) return;
     if (L.szeneKonflikt && !(await szeneAbgleichen())) return;
     if (!szeneOffen || !S.daten) return;
     const d = S.daten;
@@ -701,6 +710,13 @@ async function szeneSichern() {
       else if (!kapitelOffen()) speicherAnzeige("gespeichert");
       return;
     } catch (e) {
+      if (e.daten && e.daten.weg && S.daten === d) {  // jemand hat die Szene gelöscht: fragen statt still neu anlegen
+        szeneOffen = true;
+        szeneGescheitert = performance.now();
+        L.szeneWeg = e.daten.papierkorb;
+        speicherAnzeige("Szene gelöscht", "fehler");
+        return leistenZeichnen();
+      }
       if (e.status === 409 && L.an && S.daten === d) {
         szeneOffen = true;
         if (await szeneAbgleichen()) continue;
@@ -740,6 +756,7 @@ function panelHtml() {
     <div class="sp-kopf"><span class="id">${esc(d.id)}</span><h2>${esc(info.titel || "(ohne Titel)")}</h2>
       <span class="dauer" title="${info.dauerFest != null ? "fest angegeben (dauer=…)" : "geschätzt aus der Wortzahl"}">≈ ${dauerText(info.dauer)} min</span></div>
     <div class="sp-wer">${werHier("szene", d.id)}</div>
+    ${d._papierkorb && d._papierkorb.da ? `<div class="pk-hinweis"><span>Clips und Notizen dieser Szene liegen im Papierkorb.</span><button class="klein" id="daten-zurueck">Zurückholen</button></div>` : ""}
     <div class="statusleiste">${st.map((s, i) => `${i ? '<span class="pfeil">→</span>' : ""}<button data-status="${esc(s.id)}" style="--f:${s.farbe}" class="${d.status === s.id ? "aktiv" : ""}">${esc(s.name)}</button>`).join("")}</div>
     <textarea class="feld notiz" placeholder="Notiz zur Szene (Drehort, offene Fragen …)">${esc(d.notiz || "")}</textarea>
 
@@ -768,7 +785,8 @@ function clipHtml(c) {
       <div class="clip-meta">
         <div class="clip-name">${esc(dateiname(c.pfad))}${c.art === "bearbeitet" ? `<span class="ver">v${esc(c.version || 1)}</span>` : ""}</div>
         <div class="clip-info mono" title="${esc(c.pfad)}">${esc(c.pfad)}</div>
-        ${fehlt ? '<div class="clip-fehlt">⚠ Datei nicht gefunden – noch nicht synchronisiert, verschoben oder umbenannt?</div>' : `<div class="clip-info">${esc(meta)}</div>`}
+        ${c._papierkorb ? `<div class="clip-fehlt">🗑 Datei liegt im Papierkorb <button class="klein" data-aktion="datei-zurueck">Wiederherstellen</button></div>`
+          : fehlt ? '<div class="clip-fehlt">⚠ Datei nicht gefunden – noch nicht synchronisiert, verschoben oder umbenannt?</div>' : `<div class="clip-info">${esc(meta)}</div>`}
         <div class="zeile art-wahl">
           <button data-art="roh" class="${c.art !== "bearbeitet" ? "aktiv" : ""}">Rohmaterial</button>
           <button data-art="bearbeitet" class="${c.art === "bearbeitet" ? "aktiv" : ""}">Bearbeitet</button>
@@ -866,6 +884,7 @@ panel.addEventListener("click", async (e) => {
     return;
   }
   if (b.dataset.clipNeu) return clipZuordnenDialog(b.dataset.clipNeu);
+  if (b.id === "daten-zurueck") return datenZurueck(d.id);
   if (b.id === "raster-neu") {
     d.raster.push({ id: neueId("r"), clip: "", werte: {} });
     szeneGeaendert(true);
@@ -875,9 +894,7 @@ panel.addEventListener("click", async (e) => {
     return;
   }
   if (b.dataset.aktion === "raster-weg") {
-    if (!confirm("Diese Zeile des Quellrasters löschen?")) return;
-    d.raster = d.raster.filter((r) => r.id !== b.dataset.id);
-    return szeneGeaendert(true);
+    return teilLoeschen({ liste: "raster", kennung: b.dataset.id }, "Zeile gelöscht");
   }
   const c = clipVon(b);
   if (!c) return;
@@ -893,11 +910,8 @@ panel.addEventListener("click", async (e) => {
   switch (b.dataset.aktion) {
     case "abspielen": { const p = v(); if (p && p.play) { if (p.src || p.tagName === "IMG") p.play(); else p.autoplay = true; } break; }
     case "entfernen":
-      if (!confirm(`„${dateiname(c.pfad)}“ aus dieser Szene entfernen?\nDie Videodatei selbst bleibt unangetastet.`)) return;
-      d.clips = d.clips.filter((x) => x !== c);
-      d.raster.forEach((r) => { if (r.clip === c.id) r.clip = ""; });
-      S.offenePlayer.delete(c.id);
-      return szeneGeaendert(true);
+      return teilLoeschen({ liste: "clips", kennung: c.id }, `„${dateiname(c.pfad)}“ aus ${d.id} entfernt`);
+    case "datei-zurueck": return zurueckholen(c._papierkorb);
     case "setze-ein": case "setze-aus": {
       const p = v(); if (!p || p.currentTime == null) return;
       const feld = b.dataset.aktion === "setze-ein" ? "ein" : "aus";
@@ -916,8 +930,7 @@ panel.addEventListener("click", async (e) => {
     }
     case "kommentar": return kommentarHinzu(c, karte);
     case "kommentar-weg":
-      c.kommentare.splice(Number(b.dataset.i), 1);
-      return szeneGeaendert(true);
+      return teilLoeschen({ liste: "kommentare", clip: c.id, kennung: c.kommentare[b.dataset.i].id, nr: Number(b.dataset.i) }, "Kommentar gelöscht");
   }
 });
 
@@ -1045,6 +1058,7 @@ async function zeigeAnsicht(name) {
   if (name === "uebersicht") uebersichtZeichnen();
   if (name === "scan") scanZeichnen();
   if (name === "einstellungen") einstellungenZeichnen();
+  if (name === "papierkorb") { papierkorbZeichnen(); papierkorbHolen(); }
   if (name === "skript") {
     S.status = await api("GET", "/api/szenen");
     hintergrundZeichnen(); szenenListeZeichnen();
@@ -1080,7 +1094,7 @@ async function uebersichtZeichnen(still = false) {  // still: auffrischen, ohne 
     ${balken(gesamtZ, alle.length || 1)}
     <div class="legende">${st.map((s) => `<span><i class="punkt" style="--f:${s.farbe}"></i>${esc(s.name)}: ${gesamtZ[s.id]}</span>`).join("")}</div>
     ${u.doppelt.length ? `<p class="warnung">⚠ Doppelte Szenen-IDs: ${u.doppelt.map((d) => `${esc(d.id)} (${d.kapitel.map(esc).join(" & ")})`).join(", ")} – IDs müssen im ganzen Projekt eindeutig sein.</p>` : ""}
-    ${u.verwaist.length ? `<p class="hinweis" style="margin:8px 0">Szenen-Daten ohne Szene im Skript (ID umbenannt oder gelöscht?): ${u.verwaist.map(esc).join(", ")} – liegen weiter in <code>szenen/</code>.</p>` : ""}
+    ${u.verwaist.length ? `<p class="hinweis" style="margin:8px 0">Szenen-Daten ohne Szene im Skript (ID umbenannt oder gelöscht?): ${u.verwaist.map(esc).join(", ")} – sie stehen im <a href="#" id="ueb-papierkorb">Papierkorb</a> und lassen sich zurückholen.</p>` : ""}
     ${ohne.length ? `<div class="karte"><h2>Szenen ohne Material</h2><table class="liste"><tbody>${ohne.map((s) =>
       `<tr class="klickbar" data-datei="${esc(s.kapitel.datei)}" data-sid="${esc(s.id)}"><td class="mono">${esc(s.id)}</td><td>${esc(s.titel)}</td><td>${esc(s.kapitel.titel)}</td><td><span class="pille" style="--f:${statusInfo(s.status).farbe}">${esc(statusInfo(s.status).name)}</span></td></tr>`).join("")}</tbody></table></div>` : ""}
     <div style="height:14px"></div>
@@ -1099,6 +1113,7 @@ async function uebersichtZeichnen(still = false) {  // still: auffrischen, ohne 
 }
 $("#ansicht-uebersicht").addEventListener("click", (e) => {
   if (e.target.id === "ueb-schnitt") return schnittDialog();
+  if (e.target.id === "ueb-papierkorb") { e.preventDefault(); return zeigeAnsicht("papierkorb"); }
   const tr = e.target.closest("tr.klickbar");
   if (tr) oeffneSzeneAusUebersicht(tr.dataset.datei, tr.dataset.sid);
 });
@@ -1374,6 +1389,7 @@ async function clipsAnhaengen(sid, art, pfade) {
     if (S.daten && S.daten.id === sid) {
       if (dazu(S.daten)) szeneGeaendert(true);
       await szeneSpeichern();
+      if (L.szeneWeg) return true;  // gelöscht: Die Clips hängen an der offenen Fassung, über die gleich entschieden wird
     } else {
       const d = await api("GET", "/api/szene/" + encodeURIComponent(sid));
       if (S.daten && S.daten.id === sid) return clipsAnhaengen(sid, art, pfade);  // inzwischen geöffnet
@@ -1387,6 +1403,10 @@ async function clipsAnhaengen(sid, art, pfade) {
     szenenListeZeichnen();
     return ok;
   } catch (e) {
+    if (e.daten && e.daten.weg) {
+      toast(`Die Szene ${sid} wurde inzwischen gelöscht. Die eingefügten Dateien liegen im Materialordner, zuordnen kannst du sie über „Material scannen“.`, true);
+      return true;
+    }
     toast(`Szene ${sid}: Die eingefügten Dateien ließen sich noch nicht eintragen (${e.message}). Neuer Versuch gleich.`, true);
     return false;
   }
@@ -1468,5 +1488,3 @@ window.SP = {
 };
 if (window.SP_DESKTOP) document.body.classList.add("desktop");
 $("#schnitt-export-link").addEventListener("click", (e) => { e.preventDefault(); $("#exportmenue").open = false; schnittDialog(); });
-
-start().catch((e) => { document.body.innerHTML = `<p style="padding:30px">Fehler beim Start: ${esc(e.message)}</p>`; });

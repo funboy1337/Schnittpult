@@ -35,7 +35,7 @@ class Wolke(threading.Thread):
     @staticmethod
     def dateien(p):
         aus = {}
-        for m in ("projekt.json", "skript/*.md", "szenen/*.json", "anwesenheit/*.json"):
+        for m in ("projekt.json", "skript/*.md", "szenen/*.json", "anwesenheit/*.json", "papierkorb/*/*"):
             for f in p.glob(m):
                 if not f.name.startswith("."):
                     try:
@@ -75,7 +75,7 @@ class Wolke(threading.Thread):
                             o["da"][r] = self.h(b)
 
     def bringen(self, i, ziel, b):
-        ziel.parent.mkdir(exist_ok=True)
+        ziel.parent.mkdir(parents=True, exist_ok=True)
         self.n += 1
         if self.n % 2:
             with open(ziel, "wb") as f:

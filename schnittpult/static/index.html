@@ -39,6 +39,7 @@
     <button id="neues-kapitel" class="klein">+ Kapitel</button>
     <div class="leiste-titel">Szenen in diesem Kapitel</div>
     <ul id="szenenliste"></ul>
+    <button id="papierkorb-knopf" title="Gelöschtes ansehen und zurückholen"><span>🗑 Papierkorb</span></button>
   </aside>
 
   <section id="links">
@@ -67,11 +68,13 @@
 <main id="ansicht-uebersicht" class="ansicht seite" hidden></main>
 <main id="ansicht-scan" class="ansicht seite" hidden></main>
 <main id="ansicht-einstellungen" class="ansicht seite" hidden></main>
+<main id="ansicht-papierkorb" class="ansicht seite" hidden></main>
 
 <dialog id="dialog"><form method="dialog" id="dialog-inhalt"></form></dialog>
 <div id="toast" hidden></div>
 
 <script src="/static/live.js"></script>
 <script src="/static/app.js"></script>
+<script src="/static/papierkorb.js"></script>
 </body>
 </html>

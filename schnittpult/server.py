@@ -26,6 +26,7 @@ from pathlib import Path
 
 import abgleich
 import einfuegen
+import papierkorb
 import plattform
 from plattform import sicher_schreiben, text_lesen
 
@@ -123,6 +124,7 @@ class Projekt:
         self._proxys: dict[str, dict] = {}
         self._kopierer: einfuegen.Kopierer | None = None
         self._probe_cache: dict[str, dict] = {}
+        self.papierkorb = papierkorb.Papierkorb(self)
 
     # ---- Konfiguration
     @property
@@ -171,6 +173,11 @@ class Projekt:
         sicher_schreiben(p, text.encode("utf-8"))
         return self.version(p)
 
+    def entfernen(self, p: Path):
+        if self.live and self.live.an:
+            return self.live.loeschen(p.relative_to(self.wurzel).as_posix())
+        plattform.entfernen(p)
+
     def dateien(self, ordner: Path, endung: str) -> list[Path]:
         if self.live and self.live.an:
             with self.lock:
@@ -189,7 +196,7 @@ class Projekt:
 
     def medium_pfad(self, rel: str) -> Path | None:
         p = plattform.im_projekt(self.wurzel, rel)
-        if p.suffix.lower() not in MEDIEN_ENDUNGEN:
+        if p.suffix.lower() not in MEDIEN_ENDUNGEN or self.papierkorb.ordner in p.parents:
             return None
         for w in self.wurzeln():
             if p == w or w in p.parents:
@@ -226,7 +233,7 @@ class Projekt:
     def szenen_parsen(self, text: str) -> list[dict]:
         wpm = float(self.konfig().get("woerter_pro_minute") or 130)
         szenen, aktuell, inhalt = [], None, []
-        zeilen = text.splitlines()
+        zeilen = text.split("\n")  # wie die Oberfläche; splitlines() trennt auch an exotischen Zeichen
 
         def abschliessen(endzeile):
             if not aktuell:
@@ -285,11 +292,18 @@ class Projekt:
         return d
 
     def clips_ergaenzen(self, d: dict) -> dict:
+        im_papierkorb = None
         for c in d["clips"]:
             mp = self.medium_pfad(c.get("pfad", ""))
             c["_vorhanden"] = bool(mp)
             if mp:
                 c["_info"] = self.probe(mp)
+                c["_im_projekt"] = self.wurzel in mp.parents
+                continue
+            if im_papierkorb is None:
+                im_papierkorb = self.papierkorb.dateien()
+            if nr := im_papierkorb.get(plattform.vergleichspfad(c.get("pfad", ""))):
+                c["_papierkorb"] = nr
         return d
 
     def alle_szenen_daten(self) -> dict[str, dict]:
@@ -458,7 +472,7 @@ class Projekt:
             if not w.exists():
                 continue
             for wurzel, ordner, dateien in os.walk(w):
-                ordner[:] = [o for o in ordner if not o.startswith(".")]
+                ordner[:] = [o for o in ordner if not o.startswith(".") and Path(wurzel) / o != self.papierkorb.ordner]
                 for f in sorted(dateien):
                     p = Path(wurzel) / f
                     if p.suffix.lower() not in MEDIEN_ENDUNGEN or f.startswith("."):
@@ -713,7 +727,11 @@ class Handler(BaseHTTPRequestHandler):
                 d = P.szene_laden(sid)
                 if eigen := P.live and P.live.an and P.live.eigener_stand(f"szenen/{sid}.json"):
                     d = {**abgleich.szene_normal(json.loads(eigen["text"])), "id": sid, "version": eigen["version"]}
+                elif not d["version"] and (e := P.papierkorb.geloescht(sid)):
+                    d["_papierkorb"] = e
                 return self.json(P.clips_ergaenzen(d))
+            if pfad == "/api/papierkorb":
+                return self.json(P.papierkorb.liste())
             if pfad == "/api/live":
                 return self.json(P.live.warten(int(q.get("nr", ["0"])[0])) if P.live else {"nr": 0, "an": False, "name": ""})
             if pfad == "/api/szenen":
@@ -810,7 +828,10 @@ class Handler(BaseHTTPRequestHandler):
                 if pfad.startswith("/api/szene/"):
                     f = P.szene_pfad(pfad.split("/", 3)[3])
                     nein = self.veraltet(f, body.get("version"), live)
-                    if nein and nein != "weg":  # gelöschte Szenendaten legt das Speichern wie bisher neu an
+                    if nein in (None, "weg") and not P.gibt_es(f) and P.papierkorb.szene_unbekannt(f.stem):
+                        return self.json({"fehler": f"Die Szene {f.stem} wurde gelöscht.", "weg": True,
+                                          "papierkorb": P.papierkorb.geloescht(f.stem)}, 409)
+                    if nein and nein != "weg":  # fehlt nur die Datei, legt das Speichern sie wie bisher neu an
                         return self.json({"fehler": "Die Szenen-Datei wurde inzwischen außerhalb geändert.", nein: True}, 409)
                     d = {k: v for k, v in body.items() if not k.startswith("_") and k not in ("id", "version")}
                     for c in d.get("clips", []):
@@ -830,6 +851,10 @@ class Handler(BaseHTTPRequestHandler):
                     k["materialordner"] = [plattform.schraegstriche(o) for o in k.get("materialordner", [])]
                     v = P.schreiben(P.datei, json.dumps(k, ensure_ascii=False, indent=2) + "\n", body.get("version"))
                     return self.json({"ok": True, "version": v})
+                if pfad == "/api/szenen-id":
+                    return self.json({"id": P.papierkorb.naechste_id(body.get("ids") or [])})
+                if pfad.startswith("/api/papierkorb/"):
+                    return self.json(self.papierkorb(P.papierkorb, pfad.rsplit("/", 1)[1], body))
                 if pfad == "/api/live" and P.live:
                     P.live.einstellen(**{k: body[k] for k in ("an", "name") if k in body})
                     return self.json(P.live.lage())
@@ -851,6 +876,8 @@ class Handler(BaseHTTPRequestHandler):
                 if live and pfad == "/api/kopie":
                     return self.json(live.kopie_mischen(body["datei"], body.get("wahl"), body.get("anwenden")))
             return self.fehler(404, "Nicht gefunden")
+        except papierkorb.KapitelFehlt as e:
+            return self.json({"fehler": str(e), "kapitel_fehlt": True}, 409)
         except (ValueError, json.JSONDecodeError) as e:
             return self.fehler(400, str(e))
         except ConnectionError:
@@ -860,6 +887,33 @@ class Handler(BaseHTTPRequestHandler):
                                     f"geöffnet oder der Ordner schreibgeschützt? ({e.strerror or e})")
 
     do_POST = do_PUT
+
+    @staticmethod
+    def papierkorb(K, was, b) -> dict:
+        if was == "loeschen":
+            art = b.get("art")
+            if art == "szene":
+                return K.szene_loeschen(b["kapitel"], b["szene"], int(b.get("nr") or 0), b.get("version"), b.get("szene_version"))
+            if art == "kapitel":
+                return K.kapitel_loeschen(b["kapitel"], b.get("version"))
+            if art == "teil":
+                return K.teil_loeschen(b["szene"], b["liste"], b.get("kennung"), b.get("clip"), b.get("nr"), b.get("version"))
+            if art == "datei":
+                return K.datei_loeschen(b["pfad"])
+            if art == "rest":
+                return K.rest_loeschen(b["szene"])
+        elif was == "verwendung":
+            return K.datei_verwendung(b["pfad"])
+        elif was == "wiederherstellen":
+            if b.get("rest"):
+                return K.rest_zurueckholen(b["rest"], b["kapitel"])
+            return K.wiederherstellen(b["id"], b.get("kapitel"))
+        elif was == "daten":
+            return K.daten_zurueck(b["szene"])
+        elif was == "endgueltig":
+            K.endgueltig(b["id"])
+            return {"ok": True}
+        raise ValueError("Unbekannter Befehl")
 
     def veraltet(self, f: Path, version, live) -> str | None:
         """None, wenn gespeichert werden darf, sonst „konflikt“, „warten“ oder „weg“."""
@@ -971,6 +1025,7 @@ def projekt_wechseln(wurzel: Path):
     projekt_schliessen(3)
     kopieren_beenden(3)
     Handler.projekt = Projekt(wurzel).live_starten()
+    threading.Thread(target=Handler.projekt.papierkorb.aufraeumen, daemon=True, name="papierkorb").start()
 
 
 @atexit.register

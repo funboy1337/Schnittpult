@@ -7,7 +7,9 @@ const L = {
   an: false, lage: null, fehler: false, arbeit: 0,
   konflikt: null,       // offenes Kapitel: {konflikte, version}
   szeneKonflikt: null,  // offene Szene, ebenso
-  weg: false,           // offenes Kapitel wurde gelöscht
+  weg: false,           // offenes Kapitel wurde gelöscht; true oder sein Eintrag im Papierkorb {id, von}
+  szeneWeg: null,       // offene Szene wurde gelöscht und hat hier noch Ungespeichertes: ihr Eintrag im Papierkorb
+  verschwunden: null,   // offene Szene, deren Text jemand anderes entfernt hat, solange sie hier ungespeichert ist
   geparkt: null, szeneGeparkt: null, komponiert: false, hinweisNr: 0, kopienSpaeter: "", getippt: -1e9,
 };
 
@@ -93,6 +95,7 @@ function verlaufMerken(art) {
 function verlaufVerschieben(stapel, jetzt, danach, f) {  // f = {a, b, n}: [a, b) wurde durch n Zeichen ersetzt
   f = { ...f };
   for (let i = stapel.length - 1; i >= 0; i--) {
+    if (stapel[i].loeschung) continue;  // steht für eine gelöschte Szene, hat selbst keinen Text
     const e = stapel[i], ende = e.a + e[jetzt].length, d = e[danach].length - e[jetzt].length;
     if (f.b <= e.a) e.a += f.n - (f.b - f.a);
     else if (f.a >= ende) { f.a += d; f.b += d; }
@@ -109,6 +112,13 @@ function verlaufSchritt(zurueck) {
   const von = zurueck ? verlauf.zurueck : verlauf.vor, nach = zurueck ? verlauf.vor : verlauf.zurueck;
   const e = von.pop();
   if (!e) return;
+  if (e.loeschung) {  // die Szene kommt mit ihren Daten aus dem Papierkorb zurück, oder wieder hinein
+    const n = von.length;
+    return (zurueck ? loeschungZurueck(e.loeschung, e.sid) : szeneLoeschen(e.sid, null, true)).then(() => {
+      if (zurueck && von === verlauf.zurueck && von.length === n && PK.liste.eintraege.some((x) => x.id === e.loeschung)) von.push(e);  // hat nicht geklappt
+    });
+  }
+  const vorher = new Set(S.szenen.map((s) => s.id));
   const [da, soll] = zurueck ? [e.neu, e.weg] : [e.weg, e.neu];
   if (editor.value.slice(e.a, e.a + da.length) !== da) return verlaufNeu();
   editor.setRangeText(soll, e.a, e.a + da.length, "end");
@@ -116,10 +126,14 @@ function verlaufSchritt(zurueck) {
   verlauf.text = editor.value;
   editorGeaendert();
   zeileZeigen(editor.selectionStart);
+  // Von Hand herausgelöschter Text ist wieder da, die Daten dazu wurden inzwischen aber in den Papierkorb gelegt
+  const ohne = szenenParsen(editor.value).filter((s) => !vorher.has(s.id) && !S.status[s.id]).map((s) => s.id);
+  for (const sid of ohne) if (PK.liste.eintraege.some((x) => x.art === "daten" && x.szenen.includes(sid))) datenZurueck(sid);
 }
 
 function rueckgaengig(wiederholen) {
   const feld = document.activeElement;
+  if (!wiederholen && PK.letzte && $("#dialog").open === false) return PK.letzte();
   if (feld === editor) return verlaufSchritt(!wiederholen);
   // Der eingebaute Verlauf gilt für alle Felder zusammen und würde sonst in den Editor springen
   verlauf.anderesFeld = true;
@@ -203,7 +217,10 @@ function stueckeAnwenden(stuecke, soll) {  // [[von, bis, neue Zeilen]] bezogen 
     const n = $(`.szene[data-sid="${CSS.escape(lesenAnker.dataset.sid)}"]`, lesen);
     if (n) lesen.scrollTop = n.offsetTop + lesenAbstand;
   }
-  if (S.daten) panelAngleichen();
+  if (S.daten && !PK.arbeitet && !S.szenen.some((x) => x.id === S.daten.id)) {  // jemand hat sie gelöscht
+    if (!szeneOffen) nachbarWaehlen();
+    else { L.verschwunden = S.daten.id; szenePlanen(500); }  // hier hängt noch Ungespeichertes: Das Speichern fragt nach
+  } else if (S.daten) panelAngleichen();
 }
 
 // ------------------------------------------------------------ Kapitel
@@ -228,7 +245,7 @@ async function kapitelAbgleichen(wahl) {
         toast(`Dieses Kapitel heißt jetzt „${k ? k.titel : neu}“.`);
         continue;
       }
-      L.weg = true; leistenZeichnen();
+      L.weg = r.papierkorb || true; leistenZeichnen();
       return false;
     }
     // inzwischen weitergetippt, oder ein Zeichen wird gerade zusammengesetzt (´ + e): mit dem neuen Text noch einmal
@@ -308,14 +325,15 @@ async function szeneVerlassen(bleibt = false) {
   const d = S.daten, kern = szenenKern(d);
   if (L.szeneGeparkt !== kern) await api("POST", "/api/parken", { art: "szene", name: d.id, version: d.version, inhalt: d });
   L.szeneGeparkt = kern;
-  if (!bleibt && S.daten === d && szenenKern(d) === kern) { szeneOffen = false; L.szeneKonflikt = null; }
+  if (L.szeneWeg && !bleibt) toast(`Die Szene ${d.id} wurde gelöscht. Deine letzte Änderung daran liegt unter Datei → Gesicherte Fassungen.`, true);
+  if (!bleibt && S.daten === d && szenenKern(d) === kern) { szeneOffen = false; L.szeneKonflikt = L.szeneWeg = null; }
 }
 
 /** Speichert Daten einer Szene, die gerade nicht im Panel offen ist. */
 async function szeneNebenbeiSpeichern(d) {
   for (let i = 0; ; i++) {
     try { return await api("PUT", "/api/szene/" + encodeURIComponent(d.id), d); } catch (e) {
-      if (!L.an || e.status !== 409 || i > 5) throw e;
+      if (!L.an || e.status !== 409 || i > 5 || e.daten.weg) throw e;
       if (e.daten.warten) { await warte(700); continue; }
       const r = await api("POST", "/api/abgleich", { art: "szene", name: d.id, version: d.version, inhalt: d });
       if (r.konflikte && r.konflikte.length) throw new Error(`In ${d.id} gibt es eine Überschneidung. Bitte erst dort entscheiden.`);
@@ -456,6 +474,10 @@ function lageAnwenden(l) {
   if (S.akt && (!k || k.version !== S.version)) reihe("kapitel", () => kapitelAbgleichen());
   if (S.daten && ((l.szenen[S.daten.id] || {}).version || "") !== S.daten.version) reihe("szene", () => szeneAbgleichen());
   if (S.projektVersion !== l.projekt) konfigNeu(l.projekt);
+  if (alt && (anders("papierkorb") || anders("kapitel") || anders("szenen"))) {
+    papierkorbHolen();
+    if (S.daten && !szeneOffen && S.daten.clips.some((c) => c._papierkorb || c._vorhanden === false)) szeneNeuLaden(S.daten.id);
+  }
   if (alt && (anders("kapitel") || anders("szenen")) && !$("#ansicht-uebersicht").hidden) {
     clearTimeout(uebersichtTimer);
     uebersichtTimer = setTimeout(() => uebersichtZeichnen(true), 150);
@@ -565,7 +587,8 @@ function leistenZeichnen() {
   const leiste = (text, ...knoepfe) => z.push(`<div class="leiste"><span>${text}</span>${knoepfe.map(([a, t, d]) =>
     `<button class="klein" data-leiste="${a}" ${Object.entries(d || {}).map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")}>${t}</button>`).join("")}</div>`);
   if (l) {
-    if (L.weg) leiste("Jemand hat dieses Kapitel gelöscht. Dein Text steht noch hier.", ["anlegen", "Wieder anlegen"], ["schliessen", "Schließen"]);
+    if (L.weg) leiste(`${esc(L.weg.von || "Jemand")} hat dieses Kapitel gelöscht. Dein Text steht noch hier.`,
+      ["anlegen", L.weg.id ? "Wiederherstellen" : "Wieder anlegen"], ["schliessen", "Schließen"]);
     if (L.konflikt) leiste(`Jemand hat dieselbe Stelle geändert wie du (${L.konflikt.konflikte.length}×). Bis du entscheidest, wird dieses Kapitel nicht gespeichert; deine Fassung ist gesichert.`, ["kapitel", "Beide Fassungen ansehen"]);
     if (L.szeneKonflikt) leiste(`Jemand hat in Szene ${esc(S.daten && S.daten.id)} dasselbe Feld geändert wie du.`, ["szene", "Beide Fassungen ansehen"]);
     for (const u of l.ueberschneidungen) {
@@ -577,6 +600,8 @@ function leistenZeichnen() {
       leiste(`Das Cloud-Programm hat ${n === 1 ? "eine Konfliktkopie" : n + " Konfliktkopien"} angelegt: ${l.kopien.map((k) => esc(dateiname(k.datei))).join(", ")}`,
         ["kopie", "Ansehen und zusammenführen"], ["spaeter", "Später"]);
   }
+  if (L.szeneWeg && S.daten) leiste(`Die Szene ${esc(S.daten.id)} wurde von ${esc(L.szeneWeg.von || "jemandem")} gelöscht. Deine letzte Änderung daran ist noch nicht gespeichert.`,
+    ["szene-zurueck", "Wiederherstellen"], ["szene-zu", "Schließen"]);
   setzen($("#leisten"), z.join(""));
 }
 
@@ -587,6 +612,11 @@ async function leisteGeklickt(e) {
     switch (b.dataset.leiste) {
       case "anlegen":
         await reihe("kapitel", async () => {
+          if (L.weg.id) {  // samt Szenendaten aus dem Papierkorb; danach kommt der eigene Text dazu
+            let r;
+            try { r = await api("POST", "/api/papierkorb/wiederherstellen", { id: L.weg.id }); } catch (e) { toast(e.message, true); }
+            if (r) { S.akt = r.kapitel; L.weg = false; await kapitelAbgleichen(); if (S.daten && !szeneOffen) szeneNeuLaden(S.daten.id); return; }
+          }
           const text = editor.value;
           const r = await api("PUT", "/api/kapitel/" + encodeURIComponent(S.akt), { text, version: "" });
           S.version = r.version; S.gespeicherterText = text; L.weg = false;
@@ -601,6 +631,8 @@ async function leisteGeklickt(e) {
         if (S.kapitel[0]) return kapitelOeffnen(S.kapitel[0].datei);
         textGeaendert(true); return szeneWaehlen(null);
       }
+      case "szene-zurueck": return szeneWegEntscheiden(true);
+      case "szene-zu": return szeneWegEntscheiden(false);
       case "kapitel": return kapitelEntscheiden();
       case "szene": return szeneEntscheiden();
       case "andere": return geschlosseneEntscheiden(b.dataset.art, b.dataset.name);
