@@ -191,8 +191,13 @@ def main():
         pruefe("Cursor bleibt am eigenen Satz", A.js("const p=editor.selectionStart; return editor.value.slice(0,p).endsWith(%s)" % json.dumps(ta))
                and B.js("const p=editor.selectionStart; return editor.value.slice(0,p).endsWith(%s)" % json.dumps(tb)))
         pruefe("Fremder Text kam während des Tippens an", min(wann) >= 1, str(wann))
-        time.sleep(30)
-        da, db = A.js("return editor.value"), B.js("return editor.value")
+        ende = time.time() + 90  # gespeichert wird nur etwa alle 20 s, und es kann einmal hin und her gehen
+        while True:
+            time.sleep(5)
+            da, db = A.js("return editor.value"), B.js("return editor.value")
+            ruhig = not any(f.js("return kapitelOffen()") for f in (A, B)) and all((o / "skript" / kap).read_text("utf-8") == da for o in ordner)
+            if da == db and ruhig or time.time() > ende:
+                break
         pruefe("Beide Fenster zeigen denselben Text", da == db)
         pruefe("Kein Zeichen verloren", oben + ta in da and unten + tb in da)
         pruefe("Beide Dateien gleich", (ordner[0] / "skript" / kap).read_bytes() == (ordner[1] / "skript" / kap).read_bytes())

@@ -17,7 +17,7 @@ BASIS = Path(__file__).resolve().parent.parent
 
 @unittest.skipUnless(importlib.util.find_spec("PySide6"), "PySide6 fehlt")
 class Bedienung(unittest.TestCase):
-    def fahren(self, fall, live=True, frist=150):
+    def fahren(self, fall, live=True, frist=300):
         t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(t.cleanup)
         h = Path(t.name).resolve()
@@ -34,7 +34,7 @@ class Bedienung(unittest.TestCase):
             p = subprocess.Popen([sys.executable, str(BASIS / "tests/bedienung_fahrer.py"), fall, str(h / "Projekt"),
                                   *([os.environ["BILDER"]] if os.environ.get("BILDER") else [])], env=umg, stdout=log, stderr=log)
             try:
-                code = p.wait(frist)
+                code = p.wait(frist * (4 if os.environ.get("CI") else 1))
             except subprocess.TimeoutExpired:
                 p.kill()
                 p.wait()

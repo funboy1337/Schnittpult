@@ -744,7 +744,7 @@ class ZweiGeraete(Mit):
     def test_zurueckholen_wird_nicht_als_alter_stand_rueckgaengig_gemacht(self):
         """Der alte Text kommt wieder an. A hat ihn selbst gelöscht und darf ihn trotzdem nicht noch einmal löschen."""
         for name in ("szene", "szene am anfang", "clip", "kommentar", "rasterzeile"):
-            for reihenfolge in ("alles", "text zuerst", "eintrag zuerst"):
+            for reihenfolge in ("alles", "text zuerst", "eintrag zuerst", "eintrag in Hälften", "eintrag kurz weg"):
                 with self.subTest(f"{name}, {reihenfolge}"):
                     self.frisch()
                     self.A, self.B = self.P, self.oeffnen(self.w)
@@ -758,6 +758,16 @@ class ZweiGeraete(Mit):
                     if reihenfolge == "text zuerst":
                         self.lege(f"papierkorb/{nr}/eintrag.json", eintrag)
                         self.runde(self.A)
+                        self.lege(f"papierkorb/{nr}/eintrag.json", neu)
+                    elif reihenfolge == "eintrag in Hälften":
+                        self.lege(f"papierkorb/{nr}/eintrag.json", neu[:len(neu) // 2])
+                        self.runde(self.A)
+                        self.assertTrue(self.A.papierkorb.eigene, "darf das Löschen nicht vergessen")
+                        self.lege(f"papierkorb/{nr}/eintrag.json", neu)
+                    elif reihenfolge == "eintrag kurz weg":
+                        (self.w / "papierkorb" / nr / "eintrag.json").unlink()
+                        self.runde(self.A)
+                        self.assertTrue(self.A.papierkorb.eigene, "darf das Löschen nicht vergessen")
                         self.lege(f"papierkorb/{nr}/eintrag.json", neu)
                     elif reihenfolge == "eintrag zuerst":
                         for rel, b in geloescht.items():

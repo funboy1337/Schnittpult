@@ -616,6 +616,8 @@ class Papierkorb:
         for k, m in list(self.eigene.items()) if live else []:
             if geaendert:
                 da = self._bekannt(k)
+                # Kommt eintrag.json gerade in Stücken an, ist der Eintrag nicht weg, nur noch nicht lesbar
+                da |= {nr: z for nr, z in m["da"].items() if nr not in da and (self.ordner / nr).is_dir() and not self._lesen(nr)}
                 neu = [nr for nr, z in da.items() if z and not m["da"].get(nr)]
                 if neu:
                     m["aus"] = max(neu)
