@@ -51,9 +51,12 @@ class Beenden(unittest.TestCase):
         self.gesehen = [(d["was"], d["wert"]) for d in (json.loads(z) for z in self.log.splitlines() if z.startswith('{"was"'))]
         self.assertEqual(code, 0, self.log)
         # Beim Beenden trennt der Browserteil auch leere Verbindungen, das meldet socketserver und ist in Ordnung
-        # (unter macOS heißt dieselbe Trennung oft BrokenPipeError)
-        rest = [b for b in re.split(r"^-{40}$", self.log, flags=re.M)
-                if not re.search(r"\n(ConnectionResetError|BrokenPipeError|ConnectionAbortedError)", b)]
+        rest = [b for b in re.split(r"^-{40}$", self.log, flags=re.M) if "\nConnectionResetError" not in b]
+        # Endet das Programm, während socketserver gerade so eine Meldung schreibt, bricht sie nach der ersten Zeile ab
+        # (auf GitHub unter macOS gesehen). Nur dieser abgeschnittene letzte Block zählt nicht; jeder andere schon.
+        if rest and re.search(r"Exception occurred during processing of request from .*\nTraceback \(most recent call last\):\n?\Z",
+                              rest[-1]):
+            rest[-1] = rest[-1][:rest[-1].rindex("Exception occurred")]
         fehler = [b for b in rest if "Traceback" in b]
         self.assertEqual(fehler, [], "\n".join(b[-3000:] for b in fehler))
         return dict(self.gesehen)

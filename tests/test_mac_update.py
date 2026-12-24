@@ -4,6 +4,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -47,15 +48,59 @@ class Austausch(unittest.TestCase):
         (p / "Contents/MacOS/Schnittpult").write_text(version)
         return p
 
-    def laufen(self, version="1.5.1", neustart=True):
+    def laufen(self, version="1.5.1", neustart=True, pid=None, warten=None):
         skript = self.ordner / "austauschen.sh"
         skript.write_text(akt.MAC_AUSTAUSCH)
-        tot = subprocess.Popen(["true"])
-        tot.wait()
+        if pid is None:
+            tot = subprocess.Popen(["true"])
+            tot.wait()
+            pid = tot.pid
         umgebung = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "OFFEN": str(self.h / "offen.txt"), "TMPDIR": str(self.h)}
-        r = subprocess.run(["/bin/sh", str(skript), str(tot.pid), str(self.dmg), str(self.ziel), "1" if neustart else "0", version],
+        if warten:
+            umgebung["SCHNITTPULT_WARTEZEIT"] = str(warten)
+        r = subprocess.run(["/bin/sh", str(skript), str(pid), str(self.dmg), str(self.ziel), "1" if neustart else "0", version],
                            env=umgebung, capture_output=True, text=True, timeout=60)
         return r.stdout + r.stderr
+
+    def test_wartet_auf_das_programmende_und_startet_neu(self):
+        """„Jetzt neu starten“: Das Programm endet erst nach dem Start des Skripts."""
+        p = subprocess.Popen(["sleep", "1.5"])
+        threading.Thread(target=p.wait, daemon=True).start()  # abholen, sonst gilt er als Zombie weiter als lebendig
+        self.assertIn("FERTIG: 1.5.1", self.laufen(pid=p.pid))
+        self.assertEqual(self.version(), "1.5.1")
+        self.assertEqual(self.geoeffnet(), [str(self.ziel)])
+
+    def test_programm_endet_nicht(self):
+        p = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        self.assertIn("noch nicht beendet", self.laufen(pid=p.pid, warten=5))
+        self.assertEqual(self.version(), "1.5.0")
+        self.assertEqual(self.geoeffnet(), [])
+        self.assertFalse((self.dmg.parent / "austausch.pid").exists())
+
+    def test_inzwischen_wieder_geoeffnet(self):
+        """Nach „beim Beenden installieren“ startet jemand das alte Schnittpult, während das Skript noch prüft."""
+        p = subprocess.Popen(["/bin/sh", "-c", "sleep 30; true", str(self.ziel / "Contents/MacOS/Schnittpult")])
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        self.assertIn("wieder geöffnet", self.laufen())
+        self.assertEqual(self.version(), "1.5.0")
+        self.assertEqual(sorted(x.name for x in self.programme.iterdir()), ["Schnittpult.app"])
+        self.assertEqual(self.geoeffnet(), [])  # läuft ja schon
+
+    def test_merker_waehrend_des_austauschs(self):
+        merker = self.dmg.parent / "austausch.pid"
+        self.assertFalse(akt.mac_austausch_laeuft(self.dmg.parent))
+        merker.write_text(str(os.getpid()))
+        self.assertTrue(akt.mac_austausch_laeuft(self.dmg.parent))
+        tot = subprocess.Popen(["true"])
+        tot.wait()
+        merker.write_text(str(tot.pid))
+        self.assertFalse(akt.mac_austausch_laeuft(self.dmg.parent))
+        merker.unlink()
+        self.laufen()
+        self.assertFalse(merker.exists())
 
     def version(self):
         return (self.ziel / "Contents/MacOS/Schnittpult").read_text()

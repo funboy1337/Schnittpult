@@ -365,9 +365,11 @@ class Projekt:
         return info
 
     def vorschaubild(self, p: Path) -> Path | None:
+        if plattform.nur_online(p):  # auch Fotos nicht herunterladen, nur um ein Vorschaubild zu zeigen
+            return None
         if p.suffix.lower() in BILD_ENDUNGEN:
             return p
-        if not self.ffmpeg or p.suffix.lower() in AUDIO_ENDUNGEN or plattform.nur_online(p):
+        if not self.ffmpeg or p.suffix.lower() in AUDIO_ENDUNGEN:
             return None
         h = hashlib.sha1(f"{p}:{jetzt_version(p)}".encode()).hexdigest()[:20]
         ziel = self.cache / "vorschau" / f"{h}.jpg"

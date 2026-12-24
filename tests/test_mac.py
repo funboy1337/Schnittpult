@@ -86,9 +86,12 @@ class NurOnline(unittest.TestCase):
             p.write_bytes(b"x")
             P = server.Projekt(w)
             P.ffprobe = P.ffmpeg = "/gibt/es/nicht"
+            bild = w / "material/roh/wolke.jpg"
+            bild.write_bytes(b"x")
             with mock.patch("plattform.nur_online", return_value=True), mock.patch("subprocess.run") as lauf:
                 self.assertEqual(P.probe(p), {"nur_online": True})
                 self.assertIsNone(P.vorschaubild(p))
+                self.assertIsNone(P.vorschaubild(bild))  # sonst läge das Original als Vorschau im Browser
                 lauf.assert_not_called()
 
 

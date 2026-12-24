@@ -4,6 +4,7 @@ Mit den echten Mac-Werkzeugen (hdiutil, ditto, codesign) und dem Austauschskript
 1. Erfolg: ein neueres, gültig signiertes Paket ersetzt die App, keine Reste.
 2. Kaputtes Paket (Datei nach dem Signieren geändert): die alte Version bleibt.
 3. Ordner ohne Schreibrechte: die alte Version bleibt, und das Programm erkennt den Fall vorher.
+Der Erfolgsfall läuft mit Neustart: Danach muss die neue Version laufen (sie wird wieder beendet).
 """
 import os
 import plistlib
@@ -11,6 +12,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 BASIS = Path(__file__).resolve().parent.parent.parent
@@ -48,12 +51,14 @@ def paket(neue: str, kaputt=False) -> Path:
     return dmg
 
 
-def austauschen(dmg: Path, ziel: Path, neue: str) -> str:
+def austauschen(dmg: Path, ziel: Path, neue: str, neustart=False) -> str:
     skript = T / "austauschen.sh"
     skript.write_text(aktualisierung.MAC_AUSTAUSCH, "utf-8")
-    tot = subprocess.Popen(["true"])
-    tot.wait()
-    r = subprocess.run(["/bin/sh", skript, str(tot.pid), dmg, ziel, "0", neue], capture_output=True, text=True, timeout=600)
+    # Wie „Jetzt neu starten“: Das Programm endet erst, nachdem das Skript gestartet ist
+    p = subprocess.Popen(["sleep", "3"])
+    threading.Thread(target=p.wait, daemon=True).start()
+    r = subprocess.run(["/bin/sh", skript, str(p.pid), dmg, ziel, "1" if neustart else "0", neue],
+                       capture_output=True, text=True, timeout=600, env=aktualisierung.saubere_umgebung())
     print(r.stdout, r.stderr, sep="\n")
     return r.stdout
 
@@ -84,8 +89,19 @@ pruefen("FEHLER" in aus and version(gesperrt / "Schnittpult.app") == alt, "ohne 
 os.chmod(gesperrt, 0o755)
 
 # 1. Erfolg, zuletzt
-aus = austauschen(paket("9.9.9"), INSTALLIERT, "9.9.9")
+aus = austauschen(paket("9.9.9"), INSTALLIERT, "9.9.9", neustart=True)
 pruefen("FERTIG: 9.9.9" in aus and version(INSTALLIERT) == "9.9.9", "Update eingespielt")
+neu = f"{INSTALLIERT}/Contents/MacOS/"
+for _ in range(60):
+    if subprocess.run(["pgrep", "-f", "--", neu], capture_output=True).returncode == 0:
+        break
+    time.sleep(1)
+pruefen(subprocess.run(["pgrep", "-f", "--", neu], capture_output=True).returncode == 0, "neue Version wurde gestartet")
+subprocess.run(["pkill", "-f", "--", neu])
+for _ in range(30):
+    if subprocess.run(["pgrep", "-f", "--", neu], capture_output=True).returncode != 0:
+        break
+    time.sleep(1)
 lauf("codesign", "--verify", "--deep", "--strict", INSTALLIERT)
 pruefen(sorted(p.name for p in INSTALLIERT.parent.glob("Schnittpult*")) == neben, "keine Reste (.alt/.neu)")
 # Dass die ausgetauschte App startet, prüft danach ein zweiter Selbsttest im Workflow.

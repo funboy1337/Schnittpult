@@ -287,8 +287,10 @@ def installieren(ordner: Path, stand: dict, neustart: bool) -> bool:
 MAC_AUSTAUSCH = r"""#!/bin/sh
 # Schnittpult-Update für macOS. Läuft nach dem Programmende: pid dmg ziel neustart version
 pid=$1; dmg=$2; ziel=$3; neustart=$4; version=$5
-i=0
-while kill -0 "$pid" 2>/dev/null && [ $i -lt 600 ]; do sleep 0.1; i=$((i+1)); done
+# Solange diese Datei mit einer lebenden Nummer da ist, startet das Schnittpult nicht (setup_laeuft)
+merker="$(dirname "$dmg")/austausch.pid"
+echo $$ > "$merker"
+trap 'rm -f "$merker"' EXIT
 alt="$ziel.alt"; neu="$ziel.neu"
 mnt=$(mktemp -d "${TMPDIR:-/tmp}/schnittpult-dmg.XXXXXX") || exit 1
 starten() { if [ "$neustart" = 1 ]; then open "$ziel"; fi; }
@@ -297,6 +299,15 @@ abbruch() {
   hdiutil detach -quiet "$mnt" >/dev/null 2>&1; rmdir "$mnt" 2>/dev/null; rm -rf "$neu"
   starten; exit 1
 }
+laeuft_noch() {  # läuft ein Schnittpult aus diesem App-Paket? Dann nichts darunter austauschen
+  pgrep -f -- "$ziel/Contents/MacOS/" >/dev/null 2>&1
+}
+i=0
+while kill -0 "$pid" 2>/dev/null; do
+  i=$((i+1))
+  if [ $i -ge "${SCHNITTPULT_WARTEZEIT:-600}" ]; then echo "FEHLER: das Programm ist nach 60 Sekunden noch nicht beendet"; rmdir "$mnt"; exit 1; fi
+  sleep 0.1
+done
 n=0
 until hdiutil attach -nobrowse -readonly -noautoopen -quiet -mountpoint "$mnt" "$dmg"; do
   n=$((n+1)); [ $n -ge 5 ] && abbruch "Disk-Image lässt sich nicht öffnen"; sleep 2
@@ -309,6 +320,7 @@ rmdir "$mnt" 2>/dev/null
 [ "$(plutil -extract CFBundleShortVersionString raw "$neu/Contents/Info.plist")" = "$version" ] || abbruch "falsche Version im Paket"
 codesign --verify --deep --strict "$neu" || abbruch "Signatur ungültig"
 rm -rf "$alt"
+if laeuft_noch; then neustart=0; abbruch "das Schnittpult wurde inzwischen wieder geöffnet, Update beim nächsten Beenden"; fi
 mv "$ziel" "$alt" || abbruch "altes Programm lässt sich nicht verschieben (Rechte oder App-Verwaltung)"
 if ! mv "$neu" "$ziel"; then mv "$alt" "$ziel"; abbruch "neues Programm lässt sich nicht einsetzen"; fi
 rm -rf "$alt"
@@ -325,12 +337,13 @@ def mac_einspielen(paket: Path, ziel: Path | None, version: str, neustart: bool,
     skript.write_text(MAC_AUSTAUSCH, "utf-8")
     with open(ordner / "installation.log", "ab") as log:
         subprocess.Popen(["/bin/sh", str(skript), str(os.getpid()), str(paket), str(ziel), "1" if neustart else "0", version],
-                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, close_fds=True)
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, close_fds=True,
+                         env=saubere_umgebung())
     return True
 
 
 def mac_oeffnen(ziel: Path):
-    subprocess.Popen(["open", "-n", str(ziel)], stdin=subprocess.DEVNULL, start_new_session=True)
+    subprocess.Popen(["open", "-n", str(ziel)], stdin=subprocess.DEVNULL, start_new_session=True, env=saubere_umgebung())
 
 
 def _linux_einspielen(paket: Path, ziel: Path) -> bool:
@@ -353,8 +366,19 @@ def linux_neustart(programm: Path):
                      stdin=subprocess.DEVNULL)
 
 
+def mac_austausch_laeuft(ordner: Path) -> bool:
+    try:
+        pid = int((ordner / "austausch.pid").read_text().strip())
+        os.kill(pid, 0)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def setup_laeuft() -> bool:
-    """Windows: Wird gerade installiert? Dann darf das Programm nicht halb ausgetauscht starten."""
+    """Wird gerade installiert? Dann darf das Programm nicht halb ausgetauscht starten."""
+    if plattform.MAC:
+        return mac_austausch_laeuft(plattform.daten_ordner() / "updates")
     if not plattform.WINDOWS:
         return False
     import ctypes
