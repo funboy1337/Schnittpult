@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "schnittpult"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import schnitt  # noqa: E402
+import test_papierkorb  # noqa: E402
 from mischen import daten_mischen  # noqa: E402
 from test_papierkorb import Mit as _Mit, als_datei, daten, ohne_live  # noqa: E402
 
@@ -102,6 +103,50 @@ class ImProjekt(_Mit):
 
 ImProjektOhneLive = type("ImProjektOhneLive", (ImProjekt,), {"live": False, "__module__": __name__})
 del ohne_live
+
+class MitFassung15(test_papierkorb.MitFassung15):
+    """Das echte 1.5.0 kennt weder Notizlisten noch die Kapitelreihenfolge. Beides muss sein Speichern überstehen."""
+    test_15_schreibt_nach_dem_loeschen_weiter = test_15_vertraegt_papierkorb_und_kapitel_weg = None
+    NOTIZEN = [notiz("n1", "Schärfe prüfen"), notiz("n2", "Stimmt das?", stelle=STELLE)]
+
+    def setUp(self):
+        super().setUp()
+        d = json.loads(self.lies("szenen/S01.json"))
+        self.P.live.schreiben("szenen/S01.json", als_datei({**d, "notizen": self.NOTIZEN}))
+        self.runde(self.P)
+        self.alt_runde()
+
+    def alt_speichert(self, sid, feld, wert):
+        """Wie die Oberfläche von 1.5: laden, ändern, zusammenführen, wenn sich die Datei inzwischen geändert hat, speichern"""
+        return self.alt(f"[d.update({{{feld!r}: {wert!r}}}) or [L.schreiben('szenen/{sid}.json', json.dumps({{k: v for k, v in "
+                        f"(r['daten'] if 'daten' in r else d).items() if k not in ('id', 'version')}}, ensure_ascii=False, indent=2) + chr(10), '') and len(r.get('konflikte') or []) "
+                        f"for r in [L.abgleichen('szene', {sid!r}, d['version'], d)]][0] for d in [globals().get('offen') or P.szene_laden({sid!r})]][0]")
+
+    def test_15_speichert_eine_szene_mit_notizen(self):
+        self.assertEqual(self.alt_speichert("S01", "status", "fertig"), 0)
+        self.runde(self.P)
+        d = json.loads(self.lies("szenen/S01.json"))
+        self.assertEqual((d["status"], d["notizen"]), ("fertig", self.NOTIZEN))
+
+    def test_beide_speichern_gleichzeitig(self):
+        self.alt("globals().__setitem__('offen', P.szene_laden('S01')) or None")
+        d = json.loads(self.lies("szenen/S01.json"))
+        neu = [{**self.NOTIZEN[0], "erledigt": True}, self.NOTIZEN[1], notiz("n3", "neu")]
+        self.P.live.schreiben("szenen/S01.json", als_datei({**d, "notizen": neu}))
+        self.alt_runde()
+        self.assertEqual(self.alt_speichert("S01", "notiz", "aus 1.5"), 0)
+        self.runde(self.P)
+        d = json.loads(self.lies("szenen/S01.json"))
+        self.assertEqual((d["notiz"], d["notizen"]), ("aus 1.5", neu))
+
+    def test_15_speichert_die_einstellungen(self):
+        self.P.ordnen.kapitel_verschieben("01-teig.md", 1)
+        folge = json.loads(self.lies("projekt.json"))["kapitelfolge"]
+        self.alt_runde()
+        self.alt("[k.update(titel='Neu') or P.schreiben(P.datei, json.dumps(k, ensure_ascii=False, indent=2) + chr(10), '') for k in [P.konfig()]] and None")
+        k = json.loads(self.lies("projekt.json"))
+        self.assertEqual((k["titel"], k["kapitelfolge"]), ("Neu", folge))
+
 
 if __name__ == "__main__":
     unittest.main()

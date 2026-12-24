@@ -150,6 +150,7 @@ async function kapitelLoeschen(datei) {
     [["abbrechen", "Abbrechen"], ["ok", "In den Papierkorb", "primaer"]]);
   if (wert !== "ok") return;
   const offen = datei === S.akt;
+  const i = Math.max(0, S.kapitel.findIndex((x) => x.datei === datei));  // vorher: Der Live-Abgleich kann es gleich aus der Liste nehmen
   const r = await gesperrt(async () => {
     const e = await api("POST", "/api/papierkorb/loeschen", { art: "kapitel", kapitel: datei, version: offen ? S.version : null });
     if (offen) {
@@ -160,7 +161,6 @@ async function kapitelLoeschen(datei) {
     return e;
   });
   if (!r) return;
-  const i = S.kapitel.findIndex((x) => x.datei === datei);
   await allesAuffrischen();
   if (offen) {
     const naechstes = S.kapitel[Math.min(i, S.kapitel.length - 1)];

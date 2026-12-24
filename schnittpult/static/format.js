@@ -67,9 +67,18 @@ function formatHtml(zeile) {
   return aus;
 }
 
+const EBENE = new Map();
 /** Für die Ebene hinter dem Textfeld: jedes Zeichen bleibt, die Auszeichnung selbst ist blass */
 function formatEbene(zeile, stellen = []) {  // stellen: [[von, bis)] mit einer Notiz, sie bekommen eine gepunktete Linie
-  if (!/[*+=`]/.test(zeile) && !stellen.length) return esc(zeile);
+  if (stellen.length) return formatEbeneBauen(zeile, stellen);
+  let html = EBENE.get(zeile);
+  if (html === undefined) {  // bei jedem Tastendruck ändert sich nur eine Zeile
+    if (EBENE.size > 5000) EBENE.clear();
+    EBENE.set(zeile, html = /[*+=`]/.test(zeile) ? formatEbeneBauen(zeile, stellen) : esc(zeile));
+  }
+  return html;
+}
+function formatEbeneBauen(zeile, stellen) {
   const grenzen = [...new Set(stellen.flat())].sort((a, b) => a - b);
   let aus = "";
   for (const s of zerlegen(zeile)) {

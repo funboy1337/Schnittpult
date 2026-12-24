@@ -2,7 +2,7 @@
    Wortlaut und den Text davor und danach gefunden. Wird nach live.js und vor app.js geladen. */
 "use strict";
 
-const N = { entwurf: null, erledigteOffen: false };  // entwurf: neue Notiz, in der noch nichts steht
+const N = { entwurf: null, erledigteOffen: false, zeigt: 0 };  // entwurf: neue Notiz, in der noch nichts steht
 const notizenVon = (d) => (Array.isArray(d.notizen) ? d.notizen.filter((n) => n && typeof n === "object" && n.id) : []);
 
 /** Kurzfassung für Listen und Farben, wie sie auch der Datenteil liefert */
@@ -103,7 +103,9 @@ function stelleZeigen(n) {
 
 // ------------------------------------------------------------ Anzeige im Szenenpanel
 function notizenHtml(d) {
-  const alle = notizenVon(d), offen = alle.filter((n) => !n.erledigt), fertig = alle.filter((n) => n.erledigt);
+  // Hakt der andere ab, worin hier gerade geschrieben wird, bleibt die Notiz stehen, bis das Feld verlassen ist
+  const hier = (document.activeElement && document.activeElement.dataset.notizText) || "";
+  const alle = notizenVon(d), offen = alle.filter((n) => !n.erledigt || n.id === hier), fertig = alle.filter((n) => !offen.includes(n));
   if (N.entwurf && N.entwurf.sid === d.id && !alle.some((n) => n.id === N.entwurf.id)) offen.push(N.entwurf);
   const s = S.szenen.find((x) => x.id === d.id), k = s && alle.concat(N.entwurf || []).some((n) => n.stelle) ? szenenKlartext(s) : null;
   const alt = String(d.notiz || "").trim() !== "", n = szeneKurz(d).notizen;
@@ -124,6 +126,16 @@ function notizenHtml(d) {
     ${fertig.length ? `<button class="link klein notiz-fertig" data-aktion="notiz-erledigte">${N.erledigteOffen ? "▾" : "▸"} ${fertig.length} erledigte ${N.erledigteOffen ? "ausblenden" : "anzeigen"}</button>
       <div class="notiz-erledigte">${N.erledigteOffen ? fertig.map(eintrag).join("") : ""}</div>` : ""}</div>`;
 }
+
+/** Klick in eine Notiz: Die Stelle kommt ins Bild, der Cursor bleibt in der Notiz. */
+document.addEventListener("click", (e) => {
+  const el = e.target.closest(".notiz-eintrag"), n = el && !e.target.closest("button") && notizFinden(el.dataset.notiz);
+  if (!n || !n.stelle || S.modus !== "edit") return;
+  const s = S.szenen.find((x) => x.id === S.daten.id), k = s && szenenKlartext(s), t = k && stelleFinden(k.text, n.stelle);
+  if (!t) return;
+  N.zeigt = performance.now() + 300;  // Das Rollen darf nicht zur Nachbarszene umschalten
+  zeileZeigen(k.ort[t[0]]);
+});
 
 // ------------------------------------------------------------ Bedienen
 const notizFinden = (id) => S.daten && notizenVon(S.daten).find((n) => n.id === id);

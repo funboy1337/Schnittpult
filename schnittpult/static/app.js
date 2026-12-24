@@ -143,6 +143,15 @@ function dauerAttr(rest) {
   return isNaN(s) ? null : s;
 }
 
+const WOERTER = new Map();  // Zeile -> Wörter, damit beim Tippen nur die geänderte Zeile gezählt wird
+function woerterDer(z) {
+  let n = WOERTER.get(z);
+  if (n === undefined) {
+    if (WOERTER.size > 5000) WOERTER.clear();
+    WOERTER.set(z, n = (ohneFormat(z.replace(GESPROCHEN, "")).match(/[\p{L}\p{N}_]+/gu) || []).length);
+  }
+  return n;
+}
 function szenenParsen(text) {
   const wpm = Number(S.konfig.woerter_pro_minute) || 130;
   const zeilen = text.split("\n");
@@ -152,7 +161,7 @@ function szenenParsen(text) {
     if (!akt) return;
     const gespr = inhalt.filter((z) => GESPROCHEN.test(z));
     const basis = gespr.length ? gespr : inhalt;
-    const w = basis.reduce((n, z) => n + (ohneFormat(z.replace(GESPROCHEN, "")).match(/[\p{L}\p{N}_]+/gu) || []).length, 0);
+    const w = basis.reduce((n, z) => n + woerterDer(z), 0);
     akt.ende = ende;
     akt.dauer = akt.dauerFest != null ? akt.dauerFest : (w / wpm) * 60;
     aus.push(akt);
@@ -466,6 +475,7 @@ function szeneAmCursor() {
 }
 
 function szeneAmScroll() {
+  if (performance.now() < N.zeigt) return;
   const blk = $$(".sz", hintergrund);
   if (!blk.length) return;
   const oben = editor.scrollTop, unten = oben + editor.clientHeight;

@@ -59,6 +59,9 @@ class Bedienung(unittest.TestCase):
     def test_cursor_nach_rueckgaengig(self):
         self.fahren("cursor_nach_rueckgaengig")
 
+    def test_kapitel_weg_vor_der_antwort(self):
+        self.fahren("kapitel_weg_vor_der_antwort")
+
     def test_zweites_geraet(self):
         self.fahren("zweites_geraet")
 

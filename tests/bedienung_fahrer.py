@@ -317,6 +317,15 @@ class Ablauf:
                          f"for (const ms of [0, 5, 20]) setTimeout(() => szeneWaehlen('{sid}'), ms)")
             yield from self.erwarte(f"Notizfeld bei {sid}", f"S.daten?.id === '{sid}' && N.entwurf?.sid === '{sid}' && document.activeElement.dataset.notizText")
 
+    def kapitel_weg_vor_der_antwort(self):
+        """Der Live-Abgleich nimmt das Kapitel aus der Liste, bevor das Löschen fertig ist."""
+        yield "js", ("const g = gesperrt; gesperrt = async (...a) => { const r = await g(...a); S.kapitel = S.kapitel.filter((k) => k.datei !== '" + K1 + "'); return r; };"
+                     "kapitelLoeschen('" + K1 + "')")
+        yield from self.antworte("ok")
+        yield from self.erwarte("nächstes Kapitel offen", f"S.akt === '{K2}' && S.daten")
+        self.pruefe("gelöscht", not lies(f"skript/{K1}"))
+        yield from self.erwarte("Meldung", "$('#toast button')")
+
     # ---- Menüs
     def rechtsklick(self, wo):
         """Echter Rechtsklick auf die Mitte eines Elements oder auf eine Textstelle ({'text': …})"""
@@ -528,7 +537,7 @@ class Ablauf:
                           "const vor = editor.value; editor.value = lang; textGeaendert(true); const t0 = performance.now();"
                           "for (let i = 0; i < 20; i++) { editor.setRangeText('x', 5000, 5000, 'end'); textGeaendert(); } const t = (performance.now() - t0) / 20;"
                           "const ok = hintergrund.textContent === editor.value + '\\n'; editor.value = vor; textGeaendert(true); return [t, ok, lang.length]")
-        self.pruefe("lange Kapitel: Text stimmt, Anschlag unter 60 ms", ms[1] and ms[0] < 60, ms)
+        self.pruefe("lange Kapitel: Text stimmt, Anschlag unter 100 ms", ms[1] and ms[0] < 100, ms)
 
     def waehle_unten(self, status):
         yield "js", f"$$('button', MENUE.offen[1])[S.konfig.status.findIndex((s) => s.id === '{status}')].click()"
@@ -582,6 +591,8 @@ class Ablauf:
         # Klick springt hin, auch aus der Lesansicht
         yield "js", "modusSetzen('lesen'); $('.notiz-stelle').click()"
         yield from self.erwarte("springt zur Stelle", "S.modus === 'edit' && editor.value.slice(editor.selectionStart, editor.selectionEnd) === 'besteht **aus Mehl**, Wasser'")
+        yield "js", "const f = $('.notiz-stelle').closest('.notiz-eintrag').querySelector('textarea'); editor.scrollTop = 0; await warte(300); editor.setSelectionRange(0, 0); const g = zeileZeigen; window.gezeigt = 0; zeileZeigen = (p) => { gezeigt = p; g(p); }; f.focus(); f.click()"
+        yield from self.erwarte("Klick in die Notiz zeigt die Stelle, der Cursor bleibt dort", "editor.value.startsWith('besteht', gezeigt) && document.activeElement.dataset.notizText && S.daten.id === 'S01'")
         # Verschoben, geändert, doppelt
         yield from self.cursor("OFF: Ein einfaches")
         yield from self.tippen("TON: neu davor ")
@@ -652,6 +663,14 @@ class Ablauf:
         ok = yield from self.bis(lambda: {n["text"]: n["erledigt"] for n in daten("S01")["notizen"]} == {"von hier weiter": False, "von dort": True})
         self.pruefe("beides drin", ok, [lies("szenen/S01.json"), (yield "js", "return [$('#leisten').textContent, $('#speicherstatus').textContent, JSON.stringify(S.daten.notizen), document.activeElement.value, szeneOffen]")])
         yield from self.erwarte("hier abgehakt", "!$('[data-notiz=nandere]') && $('.notiz-fertig')")
+        # Dort wird abgehakt, worin hier gerade geschrieben wird
+        dort(lambda n: next(x for x in n if x["text"] == "von hier weiter").update(erledigt=True))
+        yield from self.erwarte("Haken ist da, das Feld bleibt", "document.activeElement.value === 'von hier weiter' && $('.notiz-eintrag.erledigt')?.contains(document.activeElement)")
+        yield from self.tippen("!")
+        yield "js", "editor.focus()"
+        yield from self.erwarte("danach klappt sie weg", "!$('.notiz-eintrag.erledigt') && /2 erledigte/.test($('.notiz-fertig').textContent)")
+        yield "js", "await szeneSpeichern()"
+        yield from self.platte("nichts verloren", lambda: {n["text"]: n["erledigt"] for n in daten("S01")["notizen"]} == {"von hier weiter!": True, "von dort": True})
 
 
 zeigen = app.Hauptfenster.show

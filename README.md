@@ -152,7 +152,7 @@ Kapitel umbenennen ändert nur die Überschrift, der Dateiname bleibt. Die Reihe
 
 Jede Szene kann beliebig viele Notizen haben. An jeder steht, von wem und von wann sie ist. Erledigte klappen weg und lassen sich wieder anzeigen. Links in der Szenenliste steht, wie viele noch offen sind.
 
-- **Notiz zu einer Textstelle:** Text markieren, Rechtsklick, „Notiz dazu …“. Die Stelle bekommt eine gepunktete Linie, ein Klick auf das Zitat springt dorthin. Im Skript selbst steht davon nichts.
+- **Notiz zu einer Textstelle:** Text markieren, Rechtsklick, „Notiz dazu …“. Die Stelle bekommt eine gepunktete Linie, ein Klick in die Notiz holt sie ins Bild, ein Klick auf das Zitat springt dorthin. Im Skript selbst steht davon nichts.
 - Wird die Stelle umgeschrieben oder kommt sie mehrfach vor, zeigt die Notiz „Textstelle geändert“. Sie selbst bleibt erhalten.
 - Die eine Notiz, die eine Szene in älteren Versionen hatte, steht als erster Eintrag da. Sie hat keinen Namen und keinen Haken; ist sie erledigt, löscht man sie.
 - Offene Notizen stehen auch in den Markern beim Export ins Schnittprogramm.
