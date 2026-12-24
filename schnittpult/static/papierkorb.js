@@ -356,4 +356,3 @@ $("#ansicht-papierkorb").addEventListener("click", async (ev) => {
 });
 
 Object.assign(window.SP, { szeneLoeschen, kapitelLoeschen, papierkorb: () => zeigeAnsicht("papierkorb") });
-start().catch((e) => { document.body.innerHTML = `<p style="padding:30px">Fehler beim Start: ${esc(e.message)}</p>`; });

@@ -16,7 +16,7 @@ BILDER = Path(rest[0]) if rest else None
 sys.argv = ["app.py", projekt]
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "schnittpult"))
 import app  # noqa: E402
-from PySide6.QtCore import QTimer, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QTimer, Qt  # noqa: E402
 from PySide6.QtGui import QAction  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
@@ -38,7 +38,8 @@ def daten(sid):
 
 
 def bild_der_platte():
-    return {p.relative_to(W).as_posix(): p.read_bytes() for o in ("skript", "szenen", "material") for p in sorted((W / o).rglob("*")) if p.is_file()}
+    """Szenendateien nach Inhalt: Beim Speichern darf sich die Reihenfolge der Felder ändern."""
+    return {p.relative_to(W).as_posix(): json.loads(p.read_bytes()) if p.suffix == ".json" else p.read_bytes() for o in ("skript", "szenen", "material") for p in sorted((W / o).rglob("*")) if p.is_file()}
 
 
 class Ablauf:
@@ -299,6 +300,169 @@ class Ablauf:
         yield "js", "$('[data-leiste=anlegen]').click()"
         yield from self.platte("Kapitel samt Szenendaten und eigenem Text wieder da", lambda: "HIER Mehr" in lies(f"skript/{K1}") and daten("S01") and daten("S03"))
         self.pruefe("keine Szenendaten ohne Text", not app.server.Handler.projekt.papierkorb.liste()["reste"])
+
+
+    # ---- Menüs
+    def rechtsklick(self, wo):
+        """Echter Rechtsklick auf die Mitte eines Elements oder auf eine Textstelle ({'text': …})"""
+        if isinstance(wo, dict):
+            p = yield "js", ("hintergrundZeichnen(); const i = editor.value.indexOf(" + json.dumps(wo["text"]) + ") + 1, y = yVon(i) - editor.scrollTop;"
+                             "const w = document.createTreeWalker(hintergrund, NodeFilter.SHOW_TEXT); let k, n = i, x = 0;"
+                             "while ((k = w.nextNode())) { if (n < k.length) { const r = document.createRange(); r.setStart(k, n); r.setEnd(k, n + 1); x = r.getBoundingClientRect().left; break; } n -= k.length; }"
+                             "return [x + 3, y + editor.getBoundingClientRect().top + 8]")
+        else:
+            p = yield "js", f"const e = {wo}; e.scrollIntoView({{block: 'nearest'}}); const r = e.getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 40), r.top + Math.min(r.height / 2, 12)]"
+        QTest.mouseClick(self.ziel(), Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, QPoint(int(p[0]), int(p[1])))
+        yield from self.erwarte(f"Rechtsklick-Menü: {str(wo)[:50]}", "MENUE.offen.length === 1")
+
+    def menuetext(self):
+        return (yield "js", "return MENUE.offen.length ? $$('button .text', MENUE.offen[MENUE.offen.length - 1]).map((x) => x.firstChild.textContent) : null")
+
+    def waehle(self, *texte):
+        for i, t in enumerate(texte):
+            ok = yield "js", (f"const b = $$('button', MENUE.offen[{i}]).find((x) => $('.text', x).firstChild.textContent === {json.dumps(t)});"
+                              "if (!b || b.hasAttribute('aria-disabled')) return b ? b.textContent : 'fehlt'; b.click(); return true")
+            self.pruefe(f"Menüpunkt {t}", ok is True, ok)
+            yield "warte", 0.1
+
+    def menues(self):
+        STRG = Qt.KeyboardModifier.ControlModifier
+        alt = bild_der_platte()
+        text1 = alt[f"skript/{K1}"].decode()
+        # Kapitel
+        yield from self.rechtsklick("$('#kapitelliste li')")
+        self.pruefe("Kapitelmenü", (yield from self.menuetext()) == ["Umbenennen …", "Nach oben", "Nach unten", "Neues Kapitel …", "Löschen …"], (yield from self.menuetext()))
+        yield from self.foto("menue-1-kapitel")
+        yield from self.waehle("Nach unten")
+        yield from self.platte("Kapitel verschoben", lambda: json.loads(lies("projekt.json")).get("kapitelfolge") == [K2, K1, K3])
+        yield from self.erwarte("Liste folgt", f"$$('#kapitelliste li').map((l) => l.dataset.datei).join() === '{K2},{K1},{K3}'")
+        yield "js", f"await kapitelVerschieben('{K1}', -1)"
+        yield from self.erwarte("und zurück", f"$('#kapitelliste li').dataset.datei === '{K1}'")
+        for datei in (K1, K3):
+            vorher = lies(f"skript/{datei}")
+            yield from self.rechtsklick(f"$('#kapitelliste li[data-datei=\"{datei}\"]')")
+            yield from self.waehle("Umbenennen …")
+            yield from self.erwarte("Umbenennen fragt", "$('#dialog').open")
+            yield "js", "$('#dialog input').value = 'Ganz neuer Titel ä'"
+            yield from self.antworte("ok")
+            yield from self.platte(f"{datei} umbenannt", lambda: "# Ganz neuer Titel ä\n" in lies(f"skript/{datei}"))
+            self.pruefe("sonst nichts geändert", lies(f"skript/{datei}").split("\n")[1:] == vorher.split("\n")[1:])
+            yield from self.erwarte("Liste zeigt es", "$('#kapitelliste').textContent.includes('Ganz neuer Titel ä')")
+            yield "js", f"await kapitelOeffnen('{datei}'); await kapitelUmbenennen; textErsetzen({json.dumps(vorher)}, 0); await kapitelSpeichern()"
+        yield "js", f"await kapitelOeffnen('{K1}')"
+        yield from self.erwarte("S01 offen", "S.daten?.id === 'S01'")
+        # Szene
+        yield from self.rechtsklick("$('#szenenliste li[data-sid=S02]')")
+        self.pruefe("Szenenmenü", (yield from self.menuetext()) == ["Umbenennen …", "Status", "Nach oben", "Nach unten", "In anderes Kapitel", "Löschen"], (yield from self.menuetext()))
+        yield from self.waehle("Status", "fertig")
+        yield from self.platte("Status gesetzt, ohne die Szene zu öffnen", lambda: (daten("S02") or {}).get("status") == "fertig")
+        yield from self.rechtsklick("$('#szenenliste li[data-sid=S02]')")
+        yield from self.waehle("Status")
+        yield from self.foto("menue-2-status")
+        yield from self.waehle_unten(alt["szenen/S02.json"]["status"])
+        yield from self.platte("Status zurück", lambda: daten("S02")["status"] == alt["szenen/S02.json"]["status"])
+        yield from self.rechtsklick("$('#szenenliste li[data-sid=S02]')")
+        yield from self.waehle("Nach oben")
+        yield from self.platte("Szene getauscht", lambda: lies(f"skript/{K1}").index("szene S02") < lies(f"skript/{K1}").index("szene S01"))
+        yield from self.erwarte("sie bleibt offen", "S.daten?.id === 'S02' && $('#szenenliste li').dataset.sid === 'S02'")
+        yield "js", "editor.focus()"
+        yield from self.taste(Qt.Key.Key_Z, STRG)
+        yield "js", "await kapitelSpeichern()"
+        self.pruefe("Strg+Z tauscht zurück", lies(f"skript/{K1}") == text1)
+        yield "js", "await szeneTauschen('S02', null, 1); await szeneTauschen('S02', null, -1)"
+        self.pruefe("runter und rauf ergibt dasselbe", lies(f"skript/{K1}") == text1)
+        yield from self.rechtsklick("$('#szenenliste li[data-sid=S03]')")
+        yield from self.waehle("Umbenennen …")
+        yield from self.erwarte("fragt", "$('#dialog').open && $('#dialog input').value === 'Was die Hefe macht'")
+        yield "js", "$('#dialog input').value = 'Hefe \"live\"'"
+        yield from self.antworte("ok")
+        yield from self.platte("Szene umbenannt, dauer bleibt", lambda: "::: szene S03 \"Hefe 'live'\" dauer=0:40\n" in lies(f"skript/{K1}"))
+        yield "js", "editor.focus()"
+        yield from self.taste(Qt.Key.Key_Z, STRG)
+        yield "js", "await kapitelSpeichern()"
+        self.pruefe("Strg+Z nimmt es zurück", lies(f"skript/{K1}") == text1)
+        yield from self.rechtsklick("$('#szenenliste li[data-sid=S02]')")
+        yield from self.waehle("In anderes Kapitel", "Kapitel 2: Der Teig")
+        yield from self.platte("Szene im anderen Kapitel", lambda: "szene S02" in lies(f"skript/{K2}") and "szene S02" not in lies(f"skript/{K1}"))
+        yield from self.erwarte("Meldung", "!PK.arbeitet && PK.letzte && /Kapitel 2/.test($('#toast').textContent)")
+        yield "js", "$('#toast button').click()"
+        yield from self.platte("Rückgängig bringt sie zurück", lambda: bild_der_platte() == alt)
+        yield from self.erwarte("bereit", "!PK.arbeitet && !kapitelOffen()")
+        # Clip
+        yield "js", "springeZuSzene('S01')"
+        yield from self.erwarte("S01 offen", "S.daten?.id === 'S01'")
+        yield from self.rechtsklick("$('.clip .clip-name', panel)")
+        yield from self.foto("menue-3-clip")
+        self.pruefe("Clipmenü", (yield from self.menuetext()) == ["Abspielen", "In anderem Programm öffnen", "Im Ordner zeigen", "In andere Szene",
+                    "Als Rohmaterial einordnen", "Aus der Szene entfernen", "Datei in den Papierkorb legen …"], (yield from self.menuetext()))
+        yield from self.waehle("In andere Szene", "S02 Abwiegen")
+        cid = next(c["id"] for c in alt["szenen/S01.json"]["clips"] if c["art"] == "bearbeitet" and c["version"] == 2)
+        yield from self.platte("Clip in S02", lambda: any(c["id"] == cid for c in daten("S02")["clips"]) and all(c["id"] != cid for c in daten("S01")["clips"]))
+        yield from self.erwarte("bereit", "!PK.arbeitet && PK.letzte")
+        yield "js", "PK.letzte()"
+        yield from self.platte("und zurück", lambda: bild_der_platte() == alt)
+        yield from self.erwarte("bereit", "!PK.arbeitet")
+        geoeffnet = []
+        app.Hauptfenster.extern_oeffnen = staticmethod(lambda p: geoeffnet.append(p) or True)
+        app.plattform.im_ordner_zeigen = lambda p: geoeffnet.append(("ordner", p)) or True
+        for t in ("In anderem Programm öffnen", "Im Ordner zeigen"):
+            yield from self.rechtsklick("$('.clip .clip-name', panel)")
+            yield from self.waehle(t)
+        yield "warte", 0.5
+        self.pruefe("öffnet die Datei und zeigt den Ordner", len(geoeffnet) == 2 and geoeffnet[0].name == "S01_zutaten_v2.mp4" and geoeffnet[1][0] == "ordner", geoeffnet)
+        code = yield "js", "return (await fetch('/api/fenster', {method: 'POST', body: JSON.stringify({befehl: 'oeffnen', pfad: '/etc/passwd'})})).status"
+        self.pruefe("fremde Pfade öffnet es nicht", code == 404 and len(geoeffnet) == 2, code)
+        # Text ohne und mit Auswahl, Zwischenablage über das Fenster
+        yield from self.rechtsklick({"text": "Nahaufnahme einer"})
+        self.pruefe("Textmenü ohne Auswahl", (yield from self.menuetext()) == ["Neue Szene hier", "Szene S02 löschen", "Einfügen"], (yield from self.menuetext()))
+        yield from self.taste(Qt.Key.Key_Escape)
+        yield from self.erwarte("Esc schließt, Cursor wieder im Text", "!MENUE.offen.length && document.activeElement === editor")
+        yield from self.cursor("Mehr braucht es nicht.", 22)
+        yield from self.taste(Qt.Key.Key_F10, Qt.KeyboardModifier.ShiftModifier)
+        yield from self.erwarte("Umschalt+F10 öffnet das Menü", "MENUE.offen.length === 1")
+        t = yield from self.menuetext()
+        self.pruefe("Textmenü mit Auswahl", t and t[-4:] == ["Neue Szene daraus", "Ausschneiden", "Kopieren", "Einfügen"], t)
+        yield from self.foto("menue-4-text")
+        yield from self.waehle("Ausschneiden")
+        yield from self.erwarte("ausgeschnitten", "!editor.value.includes('Mehr braucht es nicht.')")
+        yield from self.rechtsklick({"text": "Auf ein Pfund"})
+        yield from self.waehle("Einfügen")
+        yield from self.erwarte("eingefügt", "editor.value.includes('Mehr braucht es nicht.')")
+        yield "js", f"textErsetzen({json.dumps(text1)}, 0); await kapitelSpeichern()"
+        # Neue Szene aus der Auswahl
+        yield from self.cursor("OFF: Wer wiegt", len("OFF: Wer wiegt statt schätzt, bekommt jedes Mal denselben Teig."))
+        yield "js", "menueZeigen(textMenue(), 300, 300)"
+        yield from self.waehle("Neue Szene daraus")
+        soll = text1.replace("OFF: Wer wiegt statt schätzt, bekommt jedes Mal denselben Teig.\n:::\n",
+                             ":::\n\n::: szene S08 \"Neue Szene\"\nOFF: Wer wiegt statt schätzt, bekommt jedes Mal denselben Teig.\n:::\n")
+        yield from self.platte("Neue Szene aus der Auswahl", lambda: lies(f"skript/{K1}") == soll)
+        yield from self.tippen("Wiegen")
+        yield from self.erwarte("Titel ist markiert und wird überschrieben", "editor.value.includes('szene S08 \"Wiegen\"')")
+        for _ in range(2):
+            yield from self.taste(Qt.Key.Key_Z, STRG)
+        yield "js", "await kapitelSpeichern()"
+        self.pruefe("Rückgängig", lies(f"skript/{K1}") == text1, lies(f"skript/{K1}"))
+        # Tastatur in der Liste, Knopf ⋯
+        yield "js", "$('#szenenliste li[data-sid=S02]').focus()"
+        yield from self.taste(Qt.Key.Key_Menu)
+        yield from self.erwarte("Menütaste in der Szenenliste", "MENUE.offen.length === 1")
+        yield from self.taste(Qt.Key.Key_Down)
+        yield from self.taste(Qt.Key.Key_Right)
+        yield from self.erwarte("Pfeiltasten öffnen das Untermenü", "MENUE.offen.length === 2 && MENUE.offen[1].contains(document.activeElement)")
+        yield from self.taste(Qt.Key.Key_Left)
+        yield from self.erwarte("und schließen es", "MENUE.offen.length === 1 && document.activeElement.textContent.includes('Status')")
+        yield from self.taste(Qt.Key.Key_Escape)
+        yield "js", "$('#kapitelliste li .mehr').click()"
+        yield from self.erwarte("⋯ öffnet dasselbe Menü", "MENUE.offen.length === 1 && MENUE.offen[0].textContent.includes('Neues Kapitel')")
+        yield from self.taste(Qt.Key.Key_Escape)
+        yield "js", "await kapitelSpeichern(); await szeneSpeichern()"
+        self.pruefe("alles wie am Anfang", bild_der_platte() == alt, [k for k, v in bild_der_platte().items() if alt.get(k) != v])
+
+    def waehle_unten(self, status):
+        yield "js", f"$$('button', MENUE.offen[1])[S.konfig.status.findIndex((s) => s.id === '{status}')].click()"
+
+    def menues_ohne_live(self):
+        yield from self.menues()
 
 
 zeigen = app.Hauptfenster.show

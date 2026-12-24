@@ -220,6 +220,22 @@ def programm_finden(name: str, ordner: Path = HIER / "ffmpeg", windows=WINDOWS) 
     return str(eigen) if eigen.is_file() else shutil.which(name)
 
 
+def im_ordner_zeigen(p: Path) -> bool:
+    """Öffnet den Dateimanager mit der ausgewählten Datei. False: hat nicht geklappt, dann zeigt der Aufrufer nur den Ordner."""
+    try:
+        if WINDOWS:  # explorer.exe meldet auch bei Erfolg 1
+            subprocess.Popen(f'explorer /select,"{p}"')
+            return True
+        if MAC:
+            return subprocess.run(["open", "-R", str(p)], timeout=10).returncode == 0
+        uri = datei_uri(str(p)).replace(",", "%2C")
+        return subprocess.run(["dbus-send", "--session", "--print-reply", "--reply-timeout=4000", "--dest=org.freedesktop.FileManager1",
+                               "/org/freedesktop/FileManager1", "org.freedesktop.FileManager1.ShowItems", f"array:string:{uri}", "string:"],
+                              capture_output=True, timeout=6).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def prozess_optionen(windows=WINDOWS) -> dict:
     """Ohne CREATE_NO_WINDOW blitzt unter Windows bei jedem ffmpeg-Aufruf ein Konsolenfenster auf."""
     if not windows:

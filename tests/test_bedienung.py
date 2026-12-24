@@ -59,6 +59,12 @@ class Bedienung(unittest.TestCase):
     def test_zweites_geraet(self):
         self.fahren("zweites_geraet")
 
+    def test_menues(self):
+        self.fahren("menues")
+
+    def test_menues_ohne_live(self):
+        self.fahren("menues_ohne_live", live=False)
+
 
 if __name__ == "__main__":
     unittest.main()

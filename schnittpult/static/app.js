@@ -248,10 +248,11 @@ async function start() {
 }
 
 // ------------------------------------------------------------ Kapitel
+const MEHR = '<button class="mehr" tabindex="-1" title="Befehle (wie Rechtsklick)" aria-label="Befehle">⋯</button>';
 function kapitelListeZeichnen() {
   setzen($("#kapitelliste"), S.kapitel.map((k, i) =>
-    `<li data-datei="${esc(k.datei)}" class="${k.datei === S.akt ? "aktiv" : ""}" title="${esc(k.datei)}">
-      <span class="nr">${i + 1}</span><span class="t">${esc(k.titel)}</span>${werHier("kapitel", k.datei)}</li>`).join(""));
+    `<li tabindex="0" data-datei="${esc(k.datei)}" class="${k.datei === S.akt ? "aktiv" : ""}" title="${esc(k.datei)}">
+      <span class="nr">${i + 1}</span><span class="t">${esc(k.titel)}</span>${MEHR}${werHier("kapitel", k.datei)}</li>`).join(""));
 }
 
 $("#kapitelliste").addEventListener("click", async (e) => {
@@ -367,8 +368,8 @@ function hintergrundZeichnen() {
 
 function szenenListeZeichnen() {
   setzen($("#szenenliste"), S.szenen.map((s) =>
-    `<li data-sid="${esc(s.id)}" class="${s.id === S.aktSzene ? "aktiv" : ""}" title="${esc(s.titel)}">
-      <span class="punkt" style="--f:${farbe(s.id)}"></span><span class="nr">${esc(s.id)}</span><span class="t">${esc(s.titel)}</span>${werHier("szene", s.id)}</li>`).join("")
+    `<li tabindex="0" data-sid="${esc(s.id)}" data-start="${s.start}" class="${s.id === S.aktSzene ? "aktiv" : ""}" title="${esc(s.titel)}">
+      <span class="punkt" style="--f:${farbe(s.id)}"></span><span class="nr">${esc(s.id)}</span><span class="t">${esc(s.titel)}</span>${MEHR}${werHier("szene", s.id)}</li>`).join("")
     || `<li class="leise" style="cursor:default;color:var(--leise)">Noch keine Szenen</li>`);
 }
 
@@ -783,7 +784,7 @@ function clipHtml(c) {
     <div class="clip-oben">
       <div class="bild ${bild}" data-aktion="abspielen" title="Abspielen" ${bild ? "" : `style="background-image:url('${vorschauUrl(c.pfad)}')"`}></div>
       <div class="clip-meta">
-        <div class="clip-name">${esc(dateiname(c.pfad))}${c.art === "bearbeitet" ? `<span class="ver">v${esc(c.version || 1)}</span>` : ""}</div>
+        ${MEHR}<div class="clip-name">${esc(dateiname(c.pfad))}${c.art === "bearbeitet" ? `<span class="ver">v${esc(c.version || 1)}</span>` : ""}</div>
         <div class="clip-info mono" title="${esc(c.pfad)}">${esc(c.pfad)}</div>
         ${c._papierkorb ? `<div class="clip-fehlt">🗑 Datei liegt im Papierkorb <button class="klein" data-aktion="datei-zurueck">Wiederherstellen</button></div>`
           : fehlt ? '<div class="clip-fehlt">⚠ Datei nicht gefunden – noch nicht synchronisiert, verschoben oder umbenannt?</div>' : `<div class="clip-info">${esc(meta)}</div>`}
@@ -901,10 +902,7 @@ panel.addEventListener("click", async (e) => {
   const karte = b.closest(".clip");
   const v = () => playerOeffnen(c.id);
   if (b.dataset.art) {
-    if (c.art === b.dataset.art) return;
-    c.art = b.dataset.art;
-    if (c.art === "bearbeitet" && !c.version) c.version = Math.max(0, ...d.clips.filter((x) => x.art === "bearbeitet" && x !== c).map((x) => x.version || 0)) + 1;
-    return szeneGeaendert(true);
+    return clipArt(c, b.dataset.art);
   }
   if (b.classList.contains("tc-link")) { const p = v(); if (p) seek(p, Number(b.dataset.t)); return; }
   switch (b.dataset.aktion) {

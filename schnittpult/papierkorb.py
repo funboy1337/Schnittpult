@@ -53,7 +53,7 @@ def _zeit(am) -> datetime.datetime | None:
         return None
 
 
-def _json(d) -> str:
+def als_json(d) -> str:
     return json.dumps(d, ensure_ascii=False, indent=2) + "\n"
 
 
@@ -142,6 +142,14 @@ def zuruecksetzen(text: str, block: str, stelle: dict, szenen: list[dict]) -> st
     if p == len(z):  # die Datei endet mit einer Zeilenschaltung
         neu = [*neu, ""]
     return "\n".join(z[:p] + neu + z[p:])
+
+
+def geschlossen(block: str) -> str:
+    """Endet eine Szene nur, weil die nächste beginnt, fehlt ihr das „:::“. An anderer Stelle verschluckte sie sonst, was folgt."""
+    z = block.strip("\n").split("\n")
+    while len(z) > 1 and not z[-1].strip():
+        z.pop()
+    return block if z[-1].strip() == ":::" else "\n".join([*z, ":::"])
 
 
 def umnummern(text: str, ids: dict) -> str:
@@ -258,7 +266,7 @@ class Papierkorb:
                             "szenen": h.get("szenen") or [], "kapitel": h.get("kapitel") or "", "pfad": h.get("pfad") or ""})
             return {"eintraege": sorted(aus, key=lambda e: (e["am"], e["id"]), reverse=True), "reste": self._reste(), "aufheben": TAGE}
 
-    def _orte(self) -> dict[str, list[str]]:
+    def orte(self) -> dict[str, list[str]]:
         """Kennung (klein) -> Kapitel, in denen sie steht"""
         aus: dict[str, list[str]] = {}
         for k in self.P.kapitel_liste():
@@ -268,7 +276,7 @@ class Papierkorb:
 
     def _reste(self) -> list[dict]:
         """Szenendaten, deren Text jemand von Hand herausgelöscht hat"""
-        orte = self._orte()
+        orte = self.orte()
         return [{"id": sid, "clips": len(d["clips"]), "raster": len(d["raster"]), "notiz": str(d.get("notiz") or "")[:200],
                  "notizen": len(d.get("notizen") or []), "status": d["status"]}
                 for sid, d in sorted(self.P.alle_szenen_daten().items()) if sid.lower() not in orte]
@@ -298,12 +306,12 @@ class Papierkorb:
 
     def szene_unbekannt(self, sid) -> bool:
         """Gelöscht: steht in keinem Kapitel, liegt aber im Papierkorb. Dann legt Speichern sie nicht still wieder an."""
-        return sid.lower() not in self._orte() and self.geloescht(sid) is not None
+        return sid.lower() not in self.orte() and self.geloescht(sid) is not None
 
     def naechste_id(self, weitere=()) -> str:
         """Nie eine Kennung, die noch im Papierkorb liegt oder zu der es noch Daten gibt: Die neue Szene erbte sonst alte Clips."""
         with self.P.lock:
-            ids = {*self._orte(), *map(str, weitere)}
+            ids = {*self.orte(), *map(str, weitere)}
             try:
                 ids |= {Path(n).stem for n in os.listdir(self.P.szenen)}
             except OSError:
@@ -314,7 +322,7 @@ class Papierkorb:
             return f"S{n + 1:02d}"
 
     # ---- Prüfen
-    def _bereit(self, p: Path, version=None):
+    def bereit(self, p: Path, version=None):
         """Nur in der zuletzt zusammengeführten Fassung löschen."""
         rel, live = p.relative_to(self.P.wurzel).as_posix(), self.P.live if self.P.live and self.P.live.an else None
         name = p.stem if rel.startswith("szenen/") else p.name
@@ -367,7 +375,7 @@ class Papierkorb:
                 dateien.append({"name": name, "groesse": len(roh), "sha1": hashlib.sha1(roh).hexdigest()})
                 SCHRITT(name)
             kopf = self._kopf(o, art, titel, herkunft, dateien)
-            _fest_schreiben(o / EINTRAG, _json(kopf).encode("utf-8"))
+            _fest_schreiben(o / EINTRAG, als_json(kopf).encode("utf-8"))
             SCHRITT(EINTRAG)
             if self._lesen(o.name) != kopf or not self._vollstaendig(o.name, kopf, genau=True):
                 raise OSError("Der Papierkorb ließ sich nicht zuverlässig beschreiben. Es wurde nichts gelöscht.")
@@ -394,7 +402,7 @@ class Papierkorb:
         P = self.P
         with P.lock:
             f = P.kapitel_pfad(datei)
-            self._bereit(f, version)
+            self.bereit(f, version)
             text = P.lesen(f)
             szenen = P.szenen_parsen(text)
             stellen = [i for i, s in enumerate(szenen) if s["id"] == sid]
@@ -406,12 +414,12 @@ class Papierkorb:
             inhalte = {"skript.md": block}
             p = P.szene_pfad(sid)
             if (d := self._daten_text(sid)) is not None:
-                self._bereit(p, szene_version)
+                self.bereit(p, szene_version)
                 inhalte[f"daten_{sid}.json"] = d
-            woanders = len(self._orte().get(sid.lower(), [])) > 1
+            woanders = len(self.orte().get(sid.lower(), [])) > 1
             nummer = self._anlegen("szene", f"{sid} {szenen[i]['titel']}".strip(),
                                    {"kapitel": f.name, "szenen": [sid], "stelle": stelle}, inhalte)
-            self._bereit(f, version)
+            self.bereit(f, version)
             self._merken(("szene", sid), nummer)
             v = P.schreiben(f, rest, P.version(f))
             SCHRITT("Text")
@@ -430,20 +438,20 @@ class Papierkorb:
         P = self.P
         with P.lock:
             f = P.kapitel_pfad(datei)
-            self._bereit(f, version)
+            self.bereit(f, version)
             text = P.lesen(f)
             ids = list(dict.fromkeys(s["id"] for s in P.szenen_parsen(text)))
             self._kopiert(set(ids))
-            orte, inhalte, daten = self._orte(), {"skript.md": text}, {}
+            orte, inhalte, daten = self.orte(), {"skript.md": text}, {}
             for sid in ids:
                 if (d := self._daten_text(sid)) is not None:
-                    self._bereit(P.szene_pfad(sid))
+                    self.bereit(P.szene_pfad(sid))
                     inhalte[f"daten_{sid}.json"] = d
                     if set(orte.get(sid.lower(), [])) <= {f.name}:
                         daten[sid] = d
             titel = next((k["titel"] for k in P.kapitel_liste() if k["datei"] == f.name), f.stem)
             nummer = self._anlegen("kapitel", titel, {"kapitel": f.name, "szenen": ids}, inhalte)
-            self._bereit(f, version)
+            self.bereit(f, version)
             P.entfernen(f)
             SCHRITT("Kapitel")
             for sid, d in daten.items():
@@ -472,7 +480,7 @@ class Papierkorb:
         P = self.P
         with P.lock:
             p = P.szene_pfad(sid)
-            self._bereit(p, version)
+            self.bereit(p, version)
             d = json.loads(P.lesen(p))
             folge, i = self._teil_finden(d, liste, kennung, clip, nr)
             teil = {"text": d["notiz"]} if folge is None else folge[i]
@@ -484,8 +492,8 @@ class Papierkorb:
                 titel = next((str(w) for w in (teil.get("werte") or {}).values() if w), "") or "Leere Zeile"
             else:
                 titel = str(teil.get("text") or "")
-            nummer = self._anlegen(TEILE[liste], " ".join(titel.split())[:120], h, {"teil.json": _json(teil)})
-            self._bereit(p, version)
+            nummer = self._anlegen(TEILE[liste], " ".join(titel.split())[:120], h, {"teil.json": als_json(teil)})
+            self.bereit(p, version)
             if folge is None:
                 d["notiz"] = ""
             else:
@@ -495,7 +503,7 @@ class Papierkorb:
                     r["clip"] = ""
             if teil.get("id"):
                 self._merken(self._schluessel_teil(h, teil), nummer)
-            P.schreiben(p, _json(d), P.version(p))
+            P.schreiben(p, als_json(d), P.version(p))
             SCHRITT("Szene")
             return {"id": nummer, "szene": sid}
 
@@ -526,7 +534,7 @@ class Papierkorb:
                 SCHRITT("Ordner")
                 # keine Prüfsumme: Das Lesen könnte eine nur online vorhandene Aufnahme herunterladen
                 kopf = self._kopf(o, "datei", p.name, {**verwendung, "szenen": []}, [{"name": p.name, "groesse": p.stat().st_size}])
-                _fest_schreiben(o / EINTRAG, _json(kopf).encode("utf-8"))
+                _fest_schreiben(o / EINTRAG, als_json(kopf).encode("utf-8"))
                 SCHRITT(EINTRAG)
                 if self._lesen(o.name) != kopf:
                     raise OSError("Der Papierkorb ließ sich nicht zuverlässig beschreiben. Es wurde nichts gelöscht.")
@@ -541,9 +549,9 @@ class Papierkorb:
     def rest_loeschen(self, sid) -> dict:
         """Szenendaten ohne Text"""
         with self.P.lock:
-            if sid.lower() in self._orte():
+            if sid.lower() in self.orte():
                 raise ValueError(f"{sid} steht noch im Skript.")
-            self._bereit(self.P.szene_pfad(sid))
+            self.bereit(self.P.szene_pfad(sid))
             d = self._daten_text(sid)
             nummer = self._daten_eintrag(sid, d)
             self._daten_weg(sid, d)
@@ -574,7 +582,7 @@ class Papierkorb:
 
     def _zurueckgeholt(self, nr, e):
         e["zurueck"] = f"{_jetzt():%Y-%m-%dT%H:%M:%SZ}"
-        _fest_schreiben(self.ordner / nr / EINTRAG, _json(e).encode("utf-8"))
+        _fest_schreiben(self.ordner / nr / EINTRAG, als_json(e).encode("utf-8"))
         SCHRITT("zurückgeholt")
 
     # ---- Ein anderes Gerät holt zurück, was dieses gelöscht hat
@@ -632,7 +640,7 @@ class Papierkorb:
         p = P.kapitel_pfad(h["kapitel"]) if k[0] == "szene" else P.szene_pfad(k[1])
         rel = p.relative_to(P.wurzel).as_posix()
         if k[0] == "szene":
-            fehlt = k[1].lower() not in self._orte()
+            fehlt = k[1].lower() not in self.orte()
         elif rel in live.stand:
             d = json.loads(live.stand[rel]["text"])
             if k[2] == "kommentare":
@@ -658,7 +666,7 @@ class Papierkorb:
         """Szenendatei schreiben. Liegen dort andere Daten (z. B. von 1.5 neu angelegt), kommen die erst in den Papierkorb."""
         p, beiseite = self.P.szene_pfad(sid), []
         if self.P.gibt_es(p):
-            self._bereit(p)
+            self.bereit(p)
             da = self.P.lesen(p)
             if da == text:
                 return []
@@ -690,13 +698,13 @@ class Papierkorb:
         f = P.kapitel_pfad(kapitel or h["kapitel"])
         if not P.gibt_es(f):
             raise KapitelFehlt("Das Kapitel dieser Szene gibt es nicht mehr. Bitte ein anderes wählen.")
-        self._bereit(f)
+        self.bereit(f)
         text = P.lesen(f)
         szenen, z = P.szenen_parsen(text), text.split("\n")
         schon = any(s["id"] == sid and "\n".join(z[s["start"]:s["ende"] + 1]).strip() == block.strip() for s in szenen)
         if schon and self._daten_text(sid) == d:  # schon zurückgeholt, nur der Eintrag blieb liegen
             return {"kapitel": f.name, "szene": sid, "text": text, "version": P.version(f)}
-        ids = self._neue_ids([sid], self._orte())
+        ids = self._neue_ids([sid], self.orte())
         neu = ids.get(sid, sid)
         beiseite = self._daten_hin(neu, d) if d is not None and not (nochmal and self._daten_text(sid) is not None) else []
         stelle = h.get("stelle") if f.name == h["kapitel"] else None
@@ -711,7 +719,7 @@ class Papierkorb:
         while P.gibt_es(f) and P.lesen(f) != text:
             f = P.kapitel_pfad(f"{stamm}-{n}.md")
             n += 1
-        belegt = {i for i, wo in self._orte().items() if set(wo) - {f.name}}
+        belegt = {i for i, wo in self.orte().items() if set(wo) - {f.name}}
         ids = {} if P.gibt_es(f) else self._neue_ids(h["szenen"], belegt)
         beiseite = []
         for x in e["dateien"]:
@@ -727,11 +735,11 @@ class Papierkorb:
         P, h = self.P, e["herkunft"]
         teil, p, sid, liste = json.loads(self._inhalt(nr, "teil.json")), P.szene_pfad(h["szene"]), h["szene"], h["liste"]
         if not P.gibt_es(p):
-            if self.geloescht(sid) or sid.lower() not in self._orte():
+            if self.geloescht(sid) or sid.lower() not in self.orte():
                 raise ValueError(f"Die Szene {sid} gibt es nicht mehr. Bitte zuerst die Szene wiederherstellen.")
             d = {"status": "geplant", "notiz": "", "clips": [], "raster": []}
         else:
-            self._bereit(p)
+            self.bereit(p)
             d = json.loads(P.lesen(p))
         if liste == "notiz":
             da = (d.get("notiz") or "")
@@ -750,7 +758,7 @@ class Papierkorb:
             for r in d.get("raster") or [] if liste == "clips" else []:
                 if r.get("id") in h.get("raster", []) and not r.get("clip"):
                     r["clip"] = teil["id"]
-        self._hin(p, _json(d))
+        self._hin(p, als_json(d))
         return {"szene": sid}
 
     def _datei(self, nr, e, _) -> dict:
@@ -776,7 +784,7 @@ class Papierkorb:
         alt = h.get("neuer_pfad")
         h["neuer_pfad"] = plattform.schraegstriche(plattform.projekt_pfad(ziel, self.P.wurzel))
         h["frueher"] = [*(h.get("frueher") or []), *([alt] if alt else [])]
-        _fest_schreiben(self.ordner / nr / EINTRAG, _json(e).encode("utf-8"))
+        _fest_schreiben(self.ordner / nr / EINTRAG, als_json(e).encode("utf-8"))
         SCHRITT(EINTRAG)
         self._verweise(h, h["neuer_pfad"])
 
@@ -790,14 +798,14 @@ class Papierkorb:
             d = json.loads(self.P.lesen(p))
             treffer = [c for c in d.get("clips") or [] if c.get("id") in ids and plattform.vergleichspfad(c.get("pfad") or "") in alte]
             if treffer:
-                self._bereit(p)
+                self.bereit(p)
                 for c in treffer:
                     c["pfad"] = neu
-                self._hin(p, _json(d))
+                self._hin(p, als_json(d))
 
     def _daten(self, nr, e, kapitel) -> dict:
         [sid] = e["herkunft"]["szenen"]
-        d, orte = self._inhalt(nr, f"daten_{sid}.json"), self._orte()
+        d, orte = self._inhalt(nr, f"daten_{sid}.json"), self.orte()
         if sid.lower() in orte and self._daten_text(sid) in (None, d):  # der Text ist wieder da
             self._daten_hin(sid, d)
             return {"szene": sid, "kapitel": orte[sid.lower()][0]}
@@ -812,12 +820,12 @@ class Papierkorb:
         """Szenendaten ohne Text bekommen am Ende des Kapitels wieder eine Szene."""
         P = self.P
         with P.lock:
-            if sid.lower() in self._orte():
+            if sid.lower() in self.orte():
                 raise ValueError(f"{sid} steht schon im Skript.")
             if self._daten_text(sid) is None:
                 raise ValueError(f"Von {sid} gibt es keine Daten mehr.")
             f = P.kapitel_pfad(kapitel)
-            self._bereit(f)
+            self.bereit(f)
             text = P.lesen(f)
             text = zuruecksetzen(text, f'::: szene {sid} "Zurückgeholt"\nBILD: \nOFF: \n:::', {}, P.szenen_parsen(text))
             self._hin(f, text)
@@ -829,7 +837,7 @@ class Papierkorb:
             e = self.geloescht(sid)
             if not e or not e["da"]:
                 raise ValueError(f"Von {sid} liegen keine Daten im Papierkorb.")
-            if sid.lower() not in self._orte():
+            if sid.lower() not in self.orte():
                 raise ValueError(f"{sid} steht nicht im Skript.")
             if self._daten_text(sid) is not None:
                 raise ValueError(f"{sid} hat schon wieder eigene Daten.")

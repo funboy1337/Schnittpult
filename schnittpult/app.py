@@ -377,6 +377,27 @@ class Waehler(QObject):
             fertig.set()
 
 
+class Fensterbefehle(QObject):
+    """Was die Seite nicht selbst darf: Zwischenablage, Dateien in anderen Programmen. Der Server ruft aus seinem Faden."""
+    auftrag = Signal(str, object)
+
+    def __init__(self, fenster):
+        super().__init__(fenster)
+        self.f = fenster
+        self.auftrag.connect(self.tun)
+
+    def __call__(self, befehl: str, ziel: Path | None):
+        if befehl == "ordner" and plattform.im_ordner_zeigen(ziel):
+            return
+        self.auftrag.emit(befehl, ziel)
+
+    def tun(self, befehl, ziel):
+        if befehl in ("cut", "copy", "paste"):
+            return self.f.seite.triggerAction({"cut": WA.Cut, "copy": WA.Copy, "paste": WA.Paste}[befehl])
+        if not self.f.extern_oeffnen(ziel if befehl == "oeffnen" else ziel.parent):
+            self.f.js("SP.meldung('Dafür ist auf diesem Computer kein Programm eingerichtet.', true)")
+
+
 class Hauptfenster(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -427,6 +448,7 @@ class Hauptfenster(QMainWindow):
         self.updates = Aktualisierer(self)
         self.waechter = Waechter(self)
         server.Handler.waehlen = Waehler(self)
+        server.Handler.fenster = Fensterbefehle(self)
         self.menues_bauen()
         self.statusBar().hide()
 
@@ -641,6 +663,10 @@ class Hauptfenster(QMainWindow):
             a.triggered.connect(lambda _=False, pfad=p: self.projekt_oeffnen(pfad))
         if not m.actions():
             m.addAction("(noch keine)").setEnabled(False)
+
+    @staticmethod
+    def extern_oeffnen(p: Path) -> bool:
+        return QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
 
     def ordner_zeigen(self):
         if self.wurzel:

@@ -26,6 +26,7 @@ from pathlib import Path
 
 import abgleich
 import einfuegen
+import ordnen
 import papierkorb
 import plattform
 from plattform import sicher_schreiben, text_lesen
@@ -125,6 +126,7 @@ class Projekt:
         self._kopierer: einfuegen.Kopierer | None = None
         self._probe_cache: dict[str, dict] = {}
         self.papierkorb = papierkorb.Papierkorb(self)
+        self.ordnen = ordnen.Ordnen(self)
 
     # ---- Konfiguration
     @property
@@ -215,7 +217,9 @@ class Projekt:
                     titel = zeile[2:].strip()
                     break
             aus.append({"datei": f.name, "titel": titel, "version": abgleich.version_von(text)})
-        return aus
+        folge = self.konfig().get("kapitelfolge")
+        platz = {plattform.nfc(n): i for i, n in enumerate(folge if isinstance(folge, list) else []) if isinstance(n, str)}
+        return sorted(aus, key=lambda k: platz.get(plattform.nfc(k["datei"]), len(platz) + 1))  # die übrigen nach Dateiname
 
     def kapitel_pfad(self, name: str) -> Path:
         """Umlaute dürfen zerlegt (NFD, vom Mac) oder zusammengesetzt ankommen; gemeint ist die Datei auf der Platte."""
@@ -650,6 +654,7 @@ class Handler(BaseHTTPRequestHandler):
     erlaubte_hosts: set = set()
     token: str | None = None  # in der Desktop-App gesetzt: nur das eigene Fenster darf zugreifen
     waehlen = None  # Desktop-App: öffnet den Dateidialog und gibt die gewählten Pfade zurück
+    fenster = None  # Desktop-App: Zwischenablage, Datei mit einem anderen Programm öffnen, im Ordner zeigen
     server_version = "Schnittpult/1.0"
     protocol_version = "HTTP/1.1"
 
@@ -811,6 +816,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not Handler.waehlen:
                     return self.fehler(404, "Nur im Programmfenster")
                 return self.json({"pfade": Handler.waehlen(body.get("ordner", "roh"))})
+            if pfad == "/api/fenster":
+                befehl, ziel = body.get("befehl"), None
+                if not Handler.fenster or befehl not in ("cut", "copy", "paste", "oeffnen", "ordner"):
+                    return self.fehler(404, "Nur im Programmfenster")
+                if befehl in ("oeffnen", "ordner") and not (ziel := P.medium_pfad(body.get("pfad") or "")):
+                    return self.fehler(404, "Datei nicht gefunden oder außerhalb der Materialordner")
+                Handler.fenster(befehl, ziel)
+                return self.json({"ok": True})
             with P.lock:
                 live = P.live if P.live and P.live.an else None
                 if pfad.startswith("/api/kapitel/"):
@@ -853,6 +866,14 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json({"ok": True, "version": v})
                 if pfad == "/api/szenen-id":
                     return self.json({"id": P.papierkorb.naechste_id(body.get("ids") or [])})
+                if pfad == "/api/ordnen":
+                    tu = {"kapitel_verschieben": ("datei", "richtung"), "kapitel_umbenennen": ("datei", "titel", "version"),
+                          "szene_verschieben": ("von", "sid", "nach", "nr", "version", "stelle"),
+                          "clip_verschieben": ("von", "clip", "nach", "version", "stelle")}
+                    was = body.get("was")
+                    if was not in tu:
+                        raise ValueError("Unbekannter Befehl")
+                    return self.json(getattr(P.ordnen, was)(**{k: body[k] for k in tu[was] if k in body}))
                 if pfad.startswith("/api/papierkorb/"):
                     return self.json(self.papierkorb(P.papierkorb, pfad.rsplit("/", 1)[1], body))
                 if pfad == "/api/live" and P.live:

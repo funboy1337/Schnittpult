@@ -936,7 +936,7 @@ class Schnittstelle(Mit):
         self.assertEqual(self.bild(), alt)
         self.assertEqual(self.rufen("POST", "/api/papierkorb/wiederherstellen", {"id": "../../x"})[0], 400)
         self.assertEqual(self.rufen("POST", "/api/papierkorb/loeschen", {"art": "projekt"})[0], 400)
-        self.assertEqual(self.rufen("POST", "/api/papierkorb/endgueltig", {"id": r["id"]}, origin="http://boese.example")[0], 403)
+        self.assertEqual(self.rufen("POST", "/api/papierkorb/endgueltig", origin="http://boese.example")[0], 403)
         self.assertEqual(self.rufen("POST", "/api/szenen-id", {"ids": ["S40"]})[1], {"id": "S41"})
 
     def test_kapitel_fehlt_wird_gemeldet(self):
