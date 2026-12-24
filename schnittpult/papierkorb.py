@@ -26,6 +26,7 @@ import abgleich
 import einfuegen
 import plattform
 
+NACHSEHEN = 120.0  # Sekunden: Die Oberfläche kann das eigene Löschen noch vor sich haben, sie speichert höchstens alle 75 s
 TAGE = 30
 ORDNER = "papierkorb"
 EINTRAG = "eintrag.json"
@@ -652,7 +653,12 @@ class Papierkorb:
             del self.eigene[k]
             return False
         ruhig = live.linien[rel].stand == live.stand[rel]["version"] and rel not in live.unfertig and rel not in live.fort
-        if ruhig and not fehlt:
+        m = self.eigene[k]
+        if not ruhig or fehlt:
+            m["ruhe"] = None
+        elif m.get("ruhe") is None:
+            m["ruhe"] = live.uhr()
+        elif live.uhr() - m["ruhe"] > NACHSEHEN:
             del self.eigene[k]
         if not ruhig or not fehlt or not self._vollstaendig(nr, e, genau=True):
             return False

@@ -768,9 +768,66 @@ class ZweiGeraete(Mit):
                     self.beide()
                     self.beide()
                     self.assertEqual(self.bild(), alt)
+                    self.runde(self.A, sek=papierkorb.NACHSEHEN + 1)
                     self.assertEqual(self.A.papierkorb.eigene, {})
                     self.A.papierkorb.wiederherstellen(self.ARTEN[name](self.A.papierkorb))  # danach geht alles wie immer
                     self.assertEqual(self.bild(), alt)
+
+    def test_zurueckholen_waehrend_die_oberflaeche_noch_speichert(self):
+        """A hat das Kapitel offen. Die Nachricht, dass B das Löschen kennt, kann zwischen jedem Schritt eintreffen."""
+        rel, nur = "skript/01-teig.md", "01-teig.md"
+        for bestaetigt in range(6):
+            for marke in range(6):
+                with self.subTest(bestaetigt=bestaetigt, marke=marke):
+                    self.frisch()
+                    self.A = A = self.P
+                    alt = self.bild()
+                    A.live.hier(nur, "S01")
+                    nr = A.papierkorb.szene_loeschen(nur, "S02")["id"]
+                    weg, vweg = self.lies(rel), A.live.stand[rel]["version"]
+                    ansicht = {"text": weg, "version": vweg, "offen": False}
+                    self.runde(A)
+                    e = json.loads(self.lies(f"papierkorb/{nr}/eintrag.json"))
+
+                    def ankunft():
+                        for r, b in alt.items():
+                            if r == rel or r.endswith("S02.json"):
+                                self.lege(r, b)
+                        A.live.pruefen()
+                        self.uhr.t += 1
+                        A.live.pruefen()
+
+                    def abgleichen():
+                        ansicht["r"] = A.live.abgleichen("kapitel", nur, ansicht["version"], ansicht["text"], unveraendert=not ansicht["offen"])
+
+                    def uebernehmen():
+                        r = ansicht["r"]
+                        if "text" in r:
+                            ansicht.update(text=r["text"], version=r["version"], offen=not r["wie_fremd"])
+                            A.live.uebernommen("kapitel", nur, r["version"], r["wie_fremd"])
+
+                    def warten():
+                        for _ in range(20):
+                            A.live.pruefen()
+                            self.uhr.t += 1
+
+                    def speichern():
+                        if ansicht["offen"] and A.live.darf_schreiben(rel, ansicht["version"]) == "ok":
+                            ansicht.update(version=A.live.schreiben(rel, ansicht["text"], ansicht["version"]), offen=False)
+                    for i, schritt in enumerate((ankunft, abgleichen, uebernehmen, warten, speichern, warten)):
+                        if i == bestaetigt:
+                            A.live.linien[rel].gesehen(vweg)
+                        if i == marke:
+                            self.lege(f"papierkorb/{nr}/eintrag.json", papierkorb.als_json({**e, "zurueck": "2026-01-01T00:00:00Z"}))
+                        schritt()
+                    for _ in range(3):  # die Oberfläche läuft weiter
+                        abgleichen()
+                        uebernehmen()
+                        warten()
+                        speichern()
+                        warten()
+                    self.assertEqual(self.bild(), alt)
+                    self.assertEqual(ansicht["text"], TEIG)
 
     def test_neuigkeit_erreicht_das_andere_geraet(self):
         nr = self.B.live.nr
