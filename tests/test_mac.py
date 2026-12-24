@@ -46,15 +46,15 @@ class ProjektVomMac(unittest.TestCase):
         self.w = Path(t.name) / "Projekt"
         server.projekt_anlegen(self.w)
         (self.w / "skript" / NFD("02-über.md")).write_text('# Über\n\n::: szene S10 "x"\n:::\n', "utf-8")
-        ordner = self.w / NFD("material/roh/Drehtag Köln")
+        ordner = self.w / NFD("material/roh/Drehtag Grün")
         ordner.mkdir(parents=True)
         (ordner / NFD("Ä.mp4")).write_bytes(b"x")
         (self.w / "szenen/S10.json").write_text(json.dumps({"clips": [
-            {"id": "c1", "pfad": NFC("material/roh/Drehtag Köln/Ä.mp4"), "art": "roh"}]}), "utf-8")
+            {"id": "c1", "pfad": NFC("material/roh/Drehtag Grün/Ä.mp4"), "art": "roh"}]}), "utf-8")
         self.P = server.Projekt(self.w)
 
     def test_clip_wird_gefunden(self):
-        p = self.P.medium_pfad(NFC("material/roh/Drehtag Köln/Ä.mp4"))
+        p = self.P.medium_pfad(NFC("material/roh/Drehtag Grün/Ä.mp4"))
         self.assertIsNotNone(p)
         self.assertTrue(p.is_file())
         self.assertTrue(self.P.clips_ergaenzen(self.P.szene_laden("S10"))["clips"][0]["_vorhanden"])
