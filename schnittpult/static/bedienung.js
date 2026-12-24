@@ -365,9 +365,13 @@ async function szeneInKapitel(sid, start, k) {
   };
   const gleiche = S.szenen.filter((s) => s.id === sid);
   const r = await verschieben(datei, k.datei, { version: S.version, nr: Math.max(0, gleiche.findIndex((s) => s.start === start)) });
-  if (r) geloeschtMelden(`Szene ${sid} steht jetzt am Ende von „${k.titel}“`, null, async () => {
-    if (await verschieben(k.datei, datei, { stelle: r.stelle })) { toast(`Szene ${sid} ist wieder in „${titel}“.`); springeZuSzene(sid); }
-  });
+  const zurueck = async () => {
+    const eingaben = PK.eingaben;
+    if (!(await verschieben(k.datei, datei, { stelle: r.stelle }))) return;
+    toast(`Szene ${sid} ist wieder in „${titel}“.`);
+    if (PK.eingaben === eingaben) springeZuSzene(sid);  // sonst wird schon woanders weitergearbeitet
+  };
+  if (r) geloeschtMelden(`Szene ${sid} steht jetzt am Ende von „${k.titel}“`, null, zurueck);
 }
 
 /** Ändert die Daten einer Szene, ob sie gerade offen ist oder nicht. */

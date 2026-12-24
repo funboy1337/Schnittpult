@@ -94,7 +94,7 @@ Das installierte Schnittpult sucht beim Start und danach alle vier Stunden im Hi
 |---|---|
 | **Datei** | Neues Projekt, Projekt öffnen… (Strg+O), Zuletzt geöffnet, Neues Kapitel (Strg+Umschalt+K), Speichern (Strg+S), Projektordner im Dateimanager zeigen, Materialordner hinzufügen…, Gesicherte Fassungen, Live-Abgleich (an/aus), Anzeigename…, Beenden (Strg+Q) |
 | **Bearbeiten** | Rückgängig/Wiederholen, Ausschneiden/Kopieren/Einfügen, Neue Szene an der Cursorposition (Strg+Umschalt+N), Quellraster & Projekt (Strg+,) |
-| **Ansicht** | Skript (Strg+1), Übersicht (Strg+2), Material scannen (Strg+3), Quellraster & Projekt (Strg+4), Bearbeiten ↔ Lesen (Strg+E), Zoom (Strg+Plus/Minus/0), Vollbild (F11) |
+| **Ansicht** | Skript (Strg+1), Übersicht (Strg+2), Material scannen (Strg+3), Quellraster & Projekt (Strg+4), Papierkorb (Strg+5), Bearbeiten ↔ Lesen (Strg+E), Zoom (Strg+Plus/Minus/0), Vollbild (F11) |
 | **Export** | Export ins Schnittprogramm… (Strg+Umschalt+E), Rechteliste (CSV), Quellraster komplett (CSV), Skript als PDF… (Strg+P), Skript als Markdown… |
 
 Bei jedem Export fragt ein normales Speichern-Fenster nach dem Ziel. Beim Schließen wird ungespeicherter Text automatisch gesichert.
@@ -109,15 +109,17 @@ Die Testclips im Beispielprojekt sind schon da. Neu erzeugen lassen sie sich mit
 
 ## 2. Bedienung in Kürze
 
-- **Kapitel** stehen links in der Seitenleiste. Mit „+ Kapitel“ legt man ein neues an.
+- **Kapitel** stehen links in der Seitenleiste. Mit „+ Kapitel“ legt man ein neues an. Umbenennen, verschieben und löschen: Rechtsklick darauf.
+- **Rechtsklick** zeigt überall, was man mit einem Kapitel, einer Szene, einem Clip, einer Notiz oder dem Text machen kann, siehe unten.
 - **✎ Bearbeiten / 👁 Lesen** schaltet zwischen Editor und lesbarer Ansicht um. Gespeichert wird automatisch (wie oft, steht unter „Zusammen arbeiten“ in Abschnitt 4), sofort mit **Strg+S**, beim Kapitelwechsel, beim Wechsel in ein anderes Programm und beim Beenden. Oben rechts steht „✓ gespeichert“ oder „● ungespeichert“.
 - **Rechte Seite:** Sie zeigt immer die Szene, in der der Cursor steht. Beim Scrollen wechselt sie zu der Szene, die gerade im oberen Drittel zu sehen ist.
   - **Status:** ein Klick auf geplant → gedreht → Rohschnitt → Feinschnitt → fertig. Die Farbe erscheint auch im Skript.
+  - **Notizen:** „+ Notiz“ legt eine neue an, der Haken links erledigt sie. Siehe unten.
   - **Bearbeitetes Material** (blau, mit Version v1, v2 …) und **Rohmaterial** (gelb) stehen getrennt. Ein Klick auf die Umschaltung im Clip ordnet ihn neu ein.
   - **Ein Klick aufs Vorschaubild** öffnet den Player. Spulen funktioniert normal.
   - **In/Out:** „⇤ jetzt“ bzw. „jetzt ⇥“ übernimmt die aktuelle Abspielposition. „▶ In–Out“ spielt genau diesen Ausschnitt ab.
   - **Kommentare** werden mit der aktuellen Abspielposition gespeichert. Ein Klick auf den Timecode springt zu dieser Stelle.
-  - **✕ am Clip** entfernt nur die Verknüpfung. Die Videodatei bleibt erhalten.
+  - **✕ am Clip** entfernt nur die Verknüpfung, samt Kommentaren und In/Out. Die Videodatei bleibt erhalten, und über „Rückgängig“ oder den Papierkorb kommt alles zurück.
   - **Quellraster:** „+ Zeile“ legt eine Tabellenzeile an, z. B. für eine Musik, ein Archivbild oder einen Effekt. In der ersten Spalte wählt man den Clip, zu dem die Zeile gehört.
 - **Übersicht:** Laufzeit, Fortschritt pro Kapitel, Szenen ohne Material, fehlende Dateien und doppelte Szenen-IDs. Ein Klick auf eine Zeile springt zur Szene.
 - **Material scannen:** Zeigt alle Video-, Audio- und Bilddateien, die noch keiner Szene zugeordnet sind. Dort wählt man Szene, Roh/Bearbeitet und Version und klickt „Zuordnen“. Dasselbe geht direkt an der Szene über „+ Clip zuordnen“.
@@ -131,11 +133,45 @@ Die Testclips im Beispielprojekt sind schon da. Neu erzeugen lassen sie sich mit
 
   Die CSV-Dateien nutzen Semikolons und UTF-8 und lassen sich so direkt in LibreOffice Calc oder Excel öffnen.
 
+### Rechtsklick
+
+Dieselben Menüs öffnen sich auch über den Knopf „⋯“, die Menütaste oder Umschalt+F10. Pfeiltasten, Enter und Esc bedienen sie.
+
+| Rechtsklick auf | Befehle |
+|---|---|
+| **Kapitel** | Umbenennen, nach oben/unten, neues Kapitel, löschen |
+| **Szene** | Umbenennen, Status, nach oben/unten, in ein anderes Kapitel, löschen |
+| **Clip** | Abspielen, in anderem Programm öffnen, im Ordner zeigen, in andere Szene, roh/bearbeitet, aus der Szene entfernen, Datei in den Papierkorb legen |
+| **Markierten Text** | Fett, kursiv, unterstreichen, gelb markieren, Notiz dazu, neue Szene daraus, ausschneiden, kopieren, einfügen |
+| **Text ohne Auswahl** | Neue Szene hier, diese Szene löschen, einfügen |
+| **Notiz** | Bearbeiten, erledigt, löschen |
+
+Kapitel umbenennen ändert nur die Überschrift, der Dateiname bleibt. Die Reihenfolge nach „nach oben/unten“ steht in `projekt.json` und gilt für alle im Team.
+
+### Notizen
+
+Jede Szene kann beliebig viele Notizen haben. An jeder steht, von wem und von wann sie ist. Erledigte klappen weg und lassen sich wieder anzeigen. Links in der Szenenliste steht, wie viele noch offen sind.
+
+- **Notiz zu einer Textstelle:** Text markieren, Rechtsklick, „Notiz dazu …“. Die Stelle bekommt eine gepunktete Linie, ein Klick auf das Zitat springt dorthin. Im Skript selbst steht davon nichts.
+- Wird die Stelle umgeschrieben oder kommt sie mehrfach vor, zeigt die Notiz „Textstelle geändert“. Sie selbst bleibt erhalten.
+- Die eine Notiz, die eine Szene in älteren Versionen hatte, steht als erster Eintrag da. Sie hat keinen Namen und keinen Haken; ist sie erledigt, löscht man sie.
+- Offene Notizen stehen auch in den Markern beim Export ins Schnittprogramm.
+
+### Löschen und Papierkorb
+
+Kapitel, Szenen, Clips, Notizen, Kommentare und Quellraster-Zeilen kommen beim Löschen in den **Papierkorb**. Unten erscheint eine Meldung mit „Rückgängig“; Strg+Z direkt danach geht auch. Gefragt wird vorher nur bei Kapiteln und Videodateien, oder wenn gerade jemand anderes daran arbeitet.
+
+- **Der Papierkorb** steht links unten. Er liegt als Ordner `papierkorb` im Projekt, also sehen ihn alle im Team, und jeder kann etwas wiederherstellen.
+- Eine Szene kommt an ihre alte Stelle zurück. Gibt es die nicht mehr, kommt sie ans Ende des Kapitels. Gibt es auch das Kapitel nicht mehr, wählt man eines aus.
+- **Nach 30 Tagen** wird ein Eintrag automatisch gelöscht. **Videodateien nie:** Bei ihnen steht dann „kann weg“, und ihr entscheidet.
+- **Eine Videodatei löschen:** Rechtsklick auf den Clip, „Datei in den Papierkorb legen …“. Vorher steht da, welche Szenen sie benutzen.
+- **Szenen ohne Text:** Wer eine Szene von Hand aus dem Text herauslöscht, findet ihr Material und ihre Notizen ebenfalls im Papierkorb-Fenster und kann beides zurückholen.
+
 ---
 
 ## 3. Skript-Syntax
 
-Ein Kapitel ist eine normale Markdown-Datei in `projekt/skript/`. Sortiert wird nach Dateiname, deshalb beginnen die Namen mit `01-`, `02-` usw. Die erste Zeile mit `# ` ist der Kapiteltitel.
+Ein Kapitel ist eine normale Markdown-Datei in `projekt/skript/`. Sortiert wird nach Dateiname, deshalb beginnen die Namen mit `01-`, `02-` usw. Wer Kapitel im Schnittpult verschiebt, legt die Reihenfolge selbst fest. Die erste Zeile mit `# ` ist der Kapiteltitel.
 
 Eine **Szene** steht zwischen zwei Zeilen mit `:::`:
 
@@ -152,7 +188,8 @@ TON: Leises Blubbern.
 - **Laufzeit:** Wenn in der Szene Zeilen mit `OFF:`, `O-TON:`, `SPRECHER:` oder `INTERVIEW:` vorkommen, zählen nur deren Wörter, sonst alle. Daraus wird bei 130 Wörtern pro Minute die Dauer geschätzt; das Tempo lässt sich einstellen. Mit einer festen Angabe gilt diese stattdessen:
   `::: szene S03 "Was die Hefe macht" dauer=0:40` (auch `dauer=40s` oder `dauer=1.5min`).
 - `BILD:`, `TON:` usw. sind nur eine Konvention. Man kann schreiben, was man will.
-- Sonst gilt normales Markdown: `**fett**`, `*kursiv*`, `> Zitat`, Listen mit `-`, `---` als Trennlinie.
+- **Formatierung:** `**fett**` (Strg+B), `*kursiv*` (Strg+I), `++unterstrichen++` (Strg+U), `==gelb markiert==` (Strg+Umschalt+H). Derselbe Befehl nimmt sie wieder weg. Im Editor sieht man das Ergebnis sofort, die Zeichen selbst sind blass. Lesansicht und PDF zeigen sie nicht. Auf die geschätzte Laufzeit hat das keinen Einfluss.
+- Sonst gilt normales Markdown: `> Zitat`, Listen mit `-`, `---` als Trennlinie.
 - Der Knopf **+ Szene** fügt eine neue Szene mit der nächsten freien Nummer ein.
 
 ---
@@ -170,13 +207,14 @@ Schnittpult/
     ├── skript/             ← Kapitel als Markdown
     │   ├── 01-zutaten.md
     │   └── …
-    ├── szenen/             ← pro Szene eine JSON-Datei (Status, Clips, Quellraster)
+    ├── szenen/             ← pro Szene eine JSON-Datei (Status, Notizen, Clips, Quellraster)
     │   ├── S01.json
     │   └── …
     ├── material/
     │   ├── roh/            ← Kameradateien, gern nach Drehtag: roh/tag1/…
     │   ├── bearbeitet/     ← Exporte aus dem Schnittprogramm: S01_zutaten_v2.mp4
     │   └── fremd/          ← Musik, Archivbilder, fremde Clips
+    ├── papierkorb/         ← Gelöschtes, 30 Tage lang (entsteht von selbst)
     ├── anwesenheit/        ← wer gerade wo arbeitet (entsteht von selbst)
     ├── erledigte-kopien/   ← zusammengeführte Konfliktkopien (kann gelöscht werden)
     └── .cache/             ← Vorschaubilder und Vorschauvideos (kann gelöscht werden)
@@ -217,6 +255,8 @@ Mehrere Leute können dasselbe Projekt gleichzeitig geöffnet haben, unter Windo
 - **Konfliktkopien:** Legt das Cloud-Programm eine Kopie wie `01-zutaten (conflicted copy …).md` an, wird daraus kein Kapitel. Das Schnittpult bietet an, sie zusammenzuführen, und verschiebt sie danach nach `erledigte-kopien/`. Gelöscht wird nichts.
 - **Wie oft gespeichert wird:** Die erste Änderung nach einer Pause geht nach etwa 3 Sekunden in den Ordner. Wer weiterschreibt, speichert ungefähr alle 20 Sekunden, wenn jemand dasselbe Kapitel oder dieselbe Szene offen hat, sonst etwa jede Minute. So sammeln sich in der Cloud nicht unnötig viele Versionen.
 - **Ausschalten:** Ohne Live-Abgleich verhält sich das Schnittpult wie Version 1.2: Es speichert 1,5 Sekunden nach dem letzten Tastendruck und fragt nur beim Speichern, welche Fassung gelten soll.
+
+**Alle sollten 1.6 installieren, bevor ihr den Papierkorb und die neuen Notizen benutzt.** Ältere Versionen zeigen die neuen Notizen nicht an und listen gelöschte Videos wieder als neues Material auf. Verloren geht dadurch nichts. Das Update kommt wie gewohnt von selbst.
 
 Wer noch Version 1.2 hat, kann im selben Projekt weiterarbeiten, sieht fremde Änderungen aber erst beim Neuladen. Konfliktkopien erscheinen dort wie bisher als eigene Kapitel.
 
@@ -259,7 +299,7 @@ Wer lieber direkt in `projekt/projekt.json` editiert: Jede Spalte sieht so aus:
 - Pro Szene kommt **ein** Clip hinein: die neueste bearbeitete Version (v2 vor v1). Gibt es keine, wird das Rohmaterial genommen.
 - Sind In/Out gesetzt, wird nur dieser Ausschnitt verwendet, sonst der ganze Clip.
 - **Szenen ohne Material** werden zur Lücke mit der geplanten Länge und einem roten Marker „FEHLT: S07 …“. So sieht man im Schnitt sofort, was noch gedreht werden muss.
-- Jede Szene bekommt einen Marker mit ID und Titel. Die Szenennotiz und die Notizen aus dem Quellraster (z. B. „Musik GEMA-frei?“) stehen im Markerkommentar. Kapitelanfänge sind als Kapitelmarker gesetzt.
+- Jede Szene bekommt einen Marker mit ID und Titel. Die offenen Notizen der Szene und die Notizen aus dem Quellraster (z. B. „Musik GEMA-frei?“) stehen im Markerkommentar. Kapitelanfänge sind als Kapitelmarker gesetzt.
 - Hat eine Kamera einen Timecode in die Datei geschrieben, wird er übernommen.
 
 **Optionen im Dialog:**
@@ -307,6 +347,7 @@ Hinweise:
 | Mac: „Schnittpult ist beschädigt und kann nicht geöffnet werden“ | Die Datei ist beim Herunterladen kaputtgegangen oder wurde verändert. Das Disk-Image noch einmal von der Release-Seite laden. |
 | Mac: Hilfe → Nach Updates suchen meldet „Disk-Image“ oder „geschützter Zwischenordner“ | Schnittpult in den Ordner *Programme* ziehen und von dort starten. |
 | Mac: Ordner lassen sich nicht öffnen, obwohl sie da sind | Menü  → Systemeinstellungen → Datenschutz & Sicherheit → *Dateien und Ordner*: beim Schnittpult die Ordner einschalten. |
+| Etwas ist weg, das eben noch da war | Links unten im **Papierkorb** nachsehen. Dort steht auch, wer es gelöscht hat, und „Wiederherstellen“ holt es zurück. |
 | Szene rechts zeigt kein Material | Prüfen, ob die ID im Skript genau stimmt (Groß-/Kleinschreibung). |
 
 ---

@@ -33,7 +33,7 @@ from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
 from PySide6.QtWidgets import (QApplication, QFileDialog, QMainWindow, QMessageBox, QPushButton, QSizePolicy,  # noqa: E402
                                QTextBrowser, QWidget)  # noqa: E402
 
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 KONFIG = plattform.konfig_ordner() / "einstellungen.json"
 BEVORZUGTER_PORT = 47615
 UPDATE_ERSTMALS = 5_000  # ms nach dem Start

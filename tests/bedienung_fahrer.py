@@ -302,6 +302,21 @@ class Ablauf:
         self.pruefe("keine Szenendaten ohne Text", not app.server.Handler.projekt.papierkorb.liste()["reste"])
 
 
+    def cursor_nach_rueckgaengig(self):
+        """Direkt nach der Freigabe markiert: Der Cursor bleibt, wo er ist."""
+        yield "js", "szeneLoeschen('S02')"
+        yield from self.erwarte("gelöscht", "!PK.arbeitet && PK.letzte && $('#toast button')")
+        ort = yield "js", ("$('#toast button').click(); while (!PK.arbeitet) await new Promise((f) => setTimeout(f, 1)); while (PK.arbeitet) await new Promise((f) => setTimeout(f, 1));"
+                           "const p = editor.value.indexOf('Ein einfaches'); editor.focus(); editor.setSelectionRange(p, p + 3); return p")
+        yield "warte", 2
+        r = yield "js", "return [editor.selectionStart, editor.selectionEnd]"
+        self.pruefe("Auswahl bleibt", r == [ort, ort + 3], (r, ort))
+        # Notiz an einer Textstelle, während das Panel noch eine andere Szene lädt
+        for sid, wo in (("S03", "Hefe ern"), ("S02", "Wer wiegt"), ("S01", "Ein einf")):
+            yield "js", (f"const p = editor.value.indexOf('{wo}'); editor.focus(); editor.setSelectionRange(p, p + {len(wo)}); notizZurAuswahl();"
+                         f"for (const ms of [0, 5, 20]) setTimeout(() => szeneWaehlen('{sid}'), ms)")
+            yield from self.erwarte(f"Notizfeld bei {sid}", f"S.daten?.id === '{sid}' && N.entwurf?.sid === '{sid}' && document.activeElement.dataset.notizText")
+
     # ---- Menüs
     def rechtsklick(self, wo):
         """Echter Rechtsklick auf die Mitte eines Elements oder auf eine Textstelle ({'text': …})"""

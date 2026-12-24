@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QTimer, Qt
+from PySide6.QtCore import QPoint, QTimer, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -151,7 +151,7 @@ def starten(f, aus: Path):
                 notiere("Rechteliste-CSV", "Fremdmaterial" in text and "S01" in text)
 
         # 8) Datei von außerhalb ins Fenster ziehen: wird in den Projektordner kopiert und an S01 gehängt
-        from PySide6.QtCore import QMimeData, QPoint, QPointF, QUrl
+        from PySide6.QtCore import QMimeData, QPointF, QUrl
         from PySide6.QtGui import QDragEnterEvent, QDragMoveEvent, QDropEvent
         aussen = aus / "Eingefügt Ä.mp4"
         aussen.write_bytes(b"Selbsttest " * 100_000)
@@ -187,7 +187,65 @@ def starten(f, aus: Path):
         notiere("Einfügen: Datei kopiert, Original bleibt", ziel.is_file() and ziel.read_bytes() == aussen.read_bytes() and aussen.is_file())
         notiere("Einfügen: an S01 gehängt", eingetragen(), rel if eingetragen() else f"Seite {seite} · Server {server_lage}")
 
-        # 9) Ungespeicherten Text tippen und sofort beenden: Strg+Q (⌘Q auf dem Mac) oder das Fenster schließen
+        # 9) Rechtsklick, Szene löschen und zurückholen, Notiz an einer Textstelle
+        skript, szene2 = f.wurzel / "skript" / "01-zutaten.md", f.wurzel / "szenen" / "S02.json"
+
+        def platte_bis(fertig):
+            for _ in range(600):
+                try:
+                    if fertig():
+                        return True
+                except (OSError, ValueError):
+                    pass
+                yield ("warte", 100)
+            return False
+        menue = "[...document.querySelectorAll('.rkmenue:last-of-type button .text')].map((x)=>x.firstChild.textContent).join('|')"
+
+        def punkt(text):
+            return f"(()=>{{const b=[...document.querySelectorAll('.rkmenue button')].find((x)=>x.querySelector('.text').firstChild.textContent==='{text}');if(!b)return false;b.click();return true}})()"
+        yield ("js", "kapitelSpeichern().then(()=>szeneSpeichern())")
+        yield ("warte", 1500)
+        text_vorher, daten_vorher = skript.read_bytes(), json.loads(szene2.read_text("utf-8"))
+        r = yield ("js", "(()=>{const r=document.querySelector('#szenenliste li[data-sid=S02]').getBoundingClientRect();return JSON.stringify([r.left+40,r.top+r.height/2])})()")
+        x, y = json.loads(r)
+        QTest.mouseClick(f.ansicht.focusProxy() or f.ansicht, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, QPoint(int(x), int(y)))
+        r = yield from js_bis(menue, bool)
+        notiere("Rechtsklick auf eine Szene öffnet das Menü", r and r.startswith("Umbenennen …|Status|") and r.endswith("Löschen"), r)
+        yield ("bild", "5-rechtsklick.png")
+        yield ("js", punkt("Löschen"))
+        r = yield from platte_bis(lambda: b"szene S02" not in skript.read_bytes() and not szene2.exists())
+        notiere("Szene gelöscht, liegt im Papierkorb", r and any((f.wurzel / "papierkorb").glob("*/eintrag.json")))
+        r = yield from js_bis("!PK.arbeitet && !!document.querySelector('#toast button') && document.querySelector('#toast').textContent", bool)
+        yield ("bild", "6-geloescht.png")
+        yield ("js", "document.querySelector('#toast button').click()")
+        r2 = yield from platte_bis(lambda: skript.read_bytes() == text_vorher and json.loads(szene2.read_text("utf-8")) == daten_vorher)
+        notiere("Rückgängig bringt Text und Daten zurück", r2, r)
+        yield from js_bis("!PK.arbeitet", bool)
+
+        yield ("js", "(()=>{const e=document.querySelector('#editor');const p=e.value.indexOf('Wer wiegt');e.focus();e.setSelectionRange(p,p+9);szeneAmCursor();menueZeigen(textMenue(),300,300);return 1})()")
+        r = yield ("js", menue)
+        notiere("Textmenü mit Auswahl", r and r.startswith("Fett|Kursiv|Unterstreichen|Markieren (gelb)|Notiz dazu …|"), r)
+        yield ("js", punkt("Notiz dazu …"))
+        yield from js_bis("!!document.activeElement.dataset.notizText", bool)
+        f.ansicht.setFocus()
+        QTest.keyClicks(f.ansicht.focusProxy() or f.ansicht, "Stimmt das?")
+        yield ("warte", 300)
+        yield ("js", "szeneSpeichern()")
+        r = yield from platte_bis(lambda: [(n["text"], n["stelle"]["zitat"]) for n in json.loads(szene2.read_text("utf-8")).get("notizen", [])] == [("Stimmt das?", "Wer wiegt")])
+        notiere("Notiz an der Textstelle gespeichert", r)
+        r = yield from js_bis("[...document.querySelectorAll('#hintergrund .n-st')].map((x)=>x.textContent).join('')", bool)
+        notiere("Textstelle ist unterstrichen", r == "Wer wiegt", r)
+        # Fett darf die Zeilen nicht anders umbrechen als das Textfeld davor; sonst nimmt die Oberfläche nur Farbe
+        r = yield ("js", "(()=>{const e=document.querySelector('#editor');const p=e.value.indexOf('Hefe ern');e.focus();e.setSelectionRange(p,p+60);formatieren('b');const h=document.querySelector('#hintergrund');"
+                         "const a=JSON.stringify({fett:!!h.querySelector('.f-b'),abstand:Math.abs(e.scrollHeight-h.scrollHeight),nurFarbe:document.body.classList.contains('format-nur-farbe'),schrift:getComputedStyle(e).fontFamily.slice(0,60)});return a})()")
+        d = json.loads(r or "{}")
+        notiere("Fettschrift im Editor deckungsgleich", d.get("fett") and d.get("abstand", 99) <= 2, r)
+        yield ("bild", "7-notiz-fett.png")
+        yield ("js", "(()=>{formatieren('b');return kapitelSpeichern().then(()=>1)})()")
+        r = yield from platte_bis(lambda: skript.read_bytes() == text_vorher)
+        notiere("Format wieder aus: Skript wie vorher", r)
+
+        # 10) Ungespeicherten Text tippen und sofort beenden: Strg+Q (⌘Q auf dem Mac) oder das Fenster schließen
         #    (SCHNITTPULT_SELBSTTEST_ENDE=fenster, wie das rote Knöpfchen). Ob der Text ankam, prüft werkzeuge/selbsttest.py.
         yield ("js", "(()=>{const e=document.querySelector('#editor');e.focus();e.setSelectionRange(e.value.length,e.value.length);return 1})()")
         f.ansicht.setFocus()
@@ -231,4 +289,4 @@ def starten(f, aus: Path):
             QTimer.singleShot(0, weiter)
 
     QTimer.singleShot(1500, weiter)
-    QTimer.singleShot(240000, lambda: (print("[selbsttest] Zeitlimit", file=sys.stderr), QApplication.quit()))
+    QTimer.singleShot(360000, lambda: (print("[selbsttest] Zeitlimit", file=sys.stderr), QApplication.quit()))

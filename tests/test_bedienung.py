@@ -56,6 +56,9 @@ class Bedienung(unittest.TestCase):
     def test_neue_szene_erbt_nichts(self):
         self.fahren("neue_szene")
 
+    def test_cursor_nach_rueckgaengig(self):
+        self.fahren("cursor_nach_rueckgaengig")
+
     def test_zweites_geraet(self):
         self.fahren("zweites_geraet")
 

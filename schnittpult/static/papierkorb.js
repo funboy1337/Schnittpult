@@ -2,7 +2,7 @@
    Hier: vorher speichern, sperren, das Ergebnis einsetzen, Rückgängig anbieten. Wird nach app.js geladen. */
 "use strict";
 
-const PK = { liste: { eintraege: [], reste: [] }, letzte: null, arbeitet: false };
+const PK = { liste: { eintraege: [], reste: [] }, letzte: null, arbeitet: false, eingaben: 0 };
 const ART = {
   kapitel: ["📖", "Kapitel"], szene: ["🎬", "Szene"], clip: ["🎞", "Clip-Zuordnung"], kommentar: ["💬", "Kommentar"],
   raster: ["▦", "Zeile im Quellraster"], notiz: ["📝", "Notiz"], datei: ["📼", "Datei"], daten: ["🗂", "Szenendaten"],
@@ -103,6 +103,7 @@ function geloeschtMelden(text, id, zurueck) {
   toastMitKnopf(text, "Rückgängig", tu);
   papierkorbHolen();
 }
+for (const art of ["keydown", "mousedown"]) document.addEventListener(art, () => { PK.eingaben++; }, true);
 // Strg+Z meint das Löschen nur, solange danach nichts eingegeben wurde
 document.addEventListener("input", () => { PK.letzte = null; }, true);
 
@@ -228,6 +229,8 @@ async function zurueckholen(id, { rest = null, kapitel = null, szeneDarfOffenSei
     r = await gesperrt(async () => {
       const e = await api("POST", "/api/papierkorb/wiederherstellen", rest ? { rest, kapitel } : { id, kapitel });
       if (e.text !== undefined && e.kapitel === S.akt) kapitelUebernehmen(e.text, e.version);
+      // noch in der Sperre: Danach darf der Cursor nicht mehr springen, vielleicht wird schon wieder getippt
+      if (e.szene && e.kapitel === S.akt && !szeneDarfOffenSein) ansichtZuSzene(e.szene);
       return e;
     }, szeneDarfOffenSein);
   } catch (e) {
@@ -238,7 +241,10 @@ async function zurueckholen(id, { rest = null, kapitel = null, szeneDarfOffenSei
   PK.letzte = null;
   await allesAuffrischen();
   if (S.daten && !szeneOffen) await szeneNeuLaden(S.daten.id);
-  if (r.szene && r.kapitel === S.akt && !szeneDarfOffenSein) springeZuSzene(r.szene);
+  if (r.szene && r.kapitel === S.akt && !szeneDarfOffenSein) {
+    const s = szeneBeiZeile(zeileAmCursor());
+    if (S.modus !== "edit" || (s && s.id === r.szene)) await szeneWaehlen(r.szene);
+  }
   if (r.art === "kapitel") {
     if (!$("#ansicht-skript").hidden) await kapitelOeffnen(r.kapitel);
     const alt = S.kapitel.find((k) => k.datei === r.kapitel);

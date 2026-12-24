@@ -158,8 +158,13 @@ function notizNeu(stelle = null) {
 async function notizZurAuswahl() {
   const a = stelleAusAuswahl();
   if (a.fehler) return toast(a.fehler + ".", true);
-  await szeneWaehlen(a.sid);
-  if (S.daten && S.daten.id === a.sid) notizNeu(a.stelle);
+  const da = () => S.daten && S.daten.id === a.sid;
+  for (let i = 0; i < 30 && !da(); i++) {  // ein anderer Wechsel kann gerade dazwischenkommen, etwa nach „Rückgängig“
+    await szeneWaehlen(a.sid);
+    if (!da()) await warte(100);
+  }
+  if (!da()) return toast("Die Szene wird noch geladen. Bitte gleich noch einmal versuchen.", true);
+  notizNeu(a.stelle);
 }
 
 function notizGetippt(feld) {

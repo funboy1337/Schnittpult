@@ -485,9 +485,14 @@ function szeneAmScroll() {
 }
 
 function springeZuSzene(sid) {
+  if (!S.szenen.some((x) => x.id === sid)) return;
+  szeneWaehlen(sid);
+  ansichtZuSzene(sid);
+}
+/** Nur Cursor und Bildausschnitt, das Panel folgt danach */
+function ansichtZuSzene(sid) {
   const s = S.szenen.find((x) => x.id === sid);
   if (!s) return;
-  szeneWaehlen(sid);
   if (S.modus === "edit") {
     const pos = editor.value.split("\n").slice(0, s.start + 1).join("\n").length + 1;
     editor.focus({ preventScroll: true });

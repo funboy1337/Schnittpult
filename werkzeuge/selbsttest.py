@@ -34,7 +34,7 @@ def main():
         if sys.platform == "darwin":  # Einstellungen liegen dort unter ~/Library/Application Support
             umgebung["HOME"] = str(t)
         try:
-            code = subprocess.run([*befehl, str(projekt)], env=umgebung, timeout=300).returncode
+            code = subprocess.run([*befehl, str(projekt)], env=umgebung, timeout=400).returncode
         except subprocess.TimeoutExpired:
             code = "Zeitüberschreitung"
         try:
