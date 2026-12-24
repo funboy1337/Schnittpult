@@ -70,6 +70,12 @@ class ProjektVomMac(unittest.TestCase):
             self.assertTrue(p.is_file(), name)
             self.assertIn("Über", self.P.lesen(p))
 
+    def test_name_kommt_von_der_platte(self):
+        """Das Dateisystem des Mac findet eine Datei unter beiden Schreibweisen. Es zählt die, die im Ordner steht."""
+        with mock.patch.object(Path, "exists", return_value=True):
+            for name in (NFC("02-über.md"), NFD("02-über.md")):
+                self.assertEqual(self.P.kapitel_pfad(name).name, NFD("02-über.md"))
+
 
 class NurOnline(unittest.TestCase):
     def test_erkennen(self):

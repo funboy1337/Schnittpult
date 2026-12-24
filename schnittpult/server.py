@@ -214,8 +214,14 @@ class Projekt:
         """Umlaute dürfen zerlegt (NFD, vom Mac) oder zusammengesetzt ankommen; gemeint ist die Datei auf der Platte."""
         if not re.fullmatch(r"[A-Za-z0-9äöüÄÖÜß_\-.]+\.md", plattform.nfc(name)) or name.startswith("."):
             raise ValueError("Ungültiger Dateiname")
-        p = self.skript / name
-        return p if p.exists() else plattform.auf_platte(p)
+        if not name.isascii():  # nicht exists(): macOS findet die Datei unter beiden Formen, zählen muss der echte Name
+            try:
+                namen = os.listdir(self.skript)
+            except OSError:
+                namen = []
+            if name not in namen:
+                name = next((n for n in namen if plattform.nfc(n) == plattform.nfc(name)), name)
+        return self.skript / name
 
     def szenen_parsen(self, text: str) -> list[dict]:
         wpm = float(self.konfig().get("woerter_pro_minute") or 130)
