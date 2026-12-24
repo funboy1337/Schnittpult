@@ -168,6 +168,7 @@ function textMenue() {
   if (a.text.trim()) {
     const kopf = editor.value.split("\n").slice(a.erste, a.letzte + 1).some((z) => /^\s*:::/.test(z));
     return [
+      ...Object.keys(FORMATE).map((f) => ({ text: FORMAT_NAME[f], kuerzel: taste(FORMAT_TASTE[f]), tu: () => formatieren(f), aus: gesperrt })), "-",
       { text: "Neue Szene daraus", tu: neueSzeneAusAuswahl, aus: gesperrt || (kopf ? "Die Auswahl geht über den Rand einer Szene" : "") }, "-",
       { text: "Ausschneiden", kuerzel: taste("X"), tu: () => fensterBefehl("cut"), aus: gesperrt },
       { text: "Kopieren", kuerzel: taste("C"), tu: () => fensterBefehl("copy") },
@@ -191,6 +192,29 @@ async function fensterBefehl(befehl, mehr = {}) {
   }
   await api("POST", "/api/fenster", { befehl, ...mehr });
 }
+
+function formatieren(art) {
+  if (editor.readOnly) return;
+  let { von, bis } = auswahl();
+  const t = editor.value;
+  if (von === bis) {  // ohne Auswahl: das Wort, in dem der Cursor steht
+    while (von > 0 && wortZeichen(t[von - 1])) von--;
+    while (bis < t.length && wortZeichen(t[bis])) bis++;
+  }
+  const r = formatUmschalten(t, von, bis, art);
+  if (r.fehler) return toast(r.fehler);
+  const oben = editor.scrollTop;
+  textErsetzen(r.text, r.von, r.bis);
+  editor.focus({ preventScroll: true });
+  editor.scrollTop = oben;
+}
+editor.addEventListener("keydown", (e) => {
+  if (!(MAC ? e.metaKey : e.ctrlKey) || e.altKey) return;
+  const art = e.shiftKey ? { h: "h" }[e.key.toLowerCase()] : { b: "b", i: "i", u: "u" }[e.key.toLowerCase()];
+  if (!art) return;
+  e.preventDefault();
+  formatieren(art);
+});
 
 async function neueSzeneId() {
   return (await api("POST", "/api/szenen-id", { ids: S.szenen.map((s) => s.id) })).id;

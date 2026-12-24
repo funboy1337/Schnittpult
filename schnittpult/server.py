@@ -29,6 +29,7 @@ import einfuegen
 import ordnen
 import papierkorb
 import plattform
+import textformat
 from plattform import sicher_schreiben, text_lesen
 
 HIER = Path(__file__).resolve().parent
@@ -214,7 +215,7 @@ class Projekt:
             titel = f.stem
             for zeile in text.splitlines():
                 if zeile.startswith("# "):
-                    titel = zeile[2:].strip()
+                    titel = textformat.ohne(zeile[2:].strip())
                     break
             aus.append({"datei": f.name, "titel": titel, "version": abgleich.version_von(text)})
         folge = self.konfig().get("kapitelfolge")
@@ -244,7 +245,7 @@ class Projekt:
                 return
             gesprochen = [z for z in inhalt if GESPROCHEN.match(z)]
             basis = gesprochen if gesprochen else inhalt
-            woerter = sum(len(re.findall(r"\w+", GESPROCHEN.sub("", z))) for z in basis)
+            woerter = sum(len(re.findall(r"\w+", textformat.ohne(GESPROCHEN.sub("", z)))) for z in basis)
             aktuell["woerter"] = woerter
             aktuell["ende"] = endzeile
             if aktuell.get("dauer_fest") is not None:
@@ -563,7 +564,7 @@ h1{{font-size:1.7em;margin-top:2em}} h2{{font-size:1.3em}} h3{{font-size:1.1em}}
 .szene .kopf{{font-family:sans-serif;font-size:.85em;color:#333;display:flex;gap:.8em;align-items:baseline}}
 .szene .kopf b{{font-size:1.1em}} .pill{{background:var(--f);color:#fff;border-radius:1em;padding:0 .6em}}
 blockquote{{margin:.6em 0;padding-left:1em;border-left:2px solid #ccc;color:#444}}
-.kapitel{{break-before:page}}
+.kapitel{{break-before:page}} mark{{background:#ffe97a;color:inherit;-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 @media print{{body{{margin:0;max-width:none}} a{{color:inherit;text-decoration:none}}}}
 </style></head><body>
 <div class="titel"><h1>{titel}</h1><p>Skript – Stand {time.strftime('%d.%m.%Y')}<br>
@@ -575,12 +576,7 @@ geschätzte Laufzeit {zeit_format(ueb['gesamtdauer'])}</p></div>
 
 # ------------------------------------------------- Mini-Markdown (Export)
 
-def inline_md(t: str) -> str:
-    t = html.escape(t, quote=False)
-    t = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", t)
-    t = re.sub(r"(?<![*\w])\*(?!\s)(.+?)(?<!\s)\*(?!\w)", r"<em>\1</em>", t)
-    t = re.sub(r"`([^`]+)`", r"<code>\1</code>", t)
-    return t
+inline_md = textformat.als_html
 
 
 def md_zu_html(text: str, daten: dict, status: dict, projekt: Projekt) -> str:

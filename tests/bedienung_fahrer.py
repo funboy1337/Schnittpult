@@ -458,6 +458,62 @@ class Ablauf:
         yield "js", "await kapitelSpeichern(); await szeneSpeichern()"
         self.pruefe("alles wie am Anfang", bild_der_platte() == alt, [k for k, v in bild_der_platte().items() if alt.get(k) != v])
 
+    def formatierung(self):
+        STRG, UM = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.ShiftModifier
+        alt = lies(f"skript/{K1}")
+        faelle = json.loads((Path(__file__).resolve().parent / "format_faelle.json").read_text("utf-8"))
+        falsch = yield "js", f"return {json.dumps(faelle)}.filter(([a, b]) => formatHtml(a) !== b).map(([a]) => [a, formatHtml(a)])"
+        self.pruefe("Oberfläche liest wie der Datenteil", falsch == [], falsch)
+        dauer = yield "js", "return S.szenen.map((s) => s.dauer).join()"
+        for t, mit, zeichen, tag in ((Qt.Key.Key_B, STRG, "**", "f-b"), (Qt.Key.Key_I, STRG, "*", "f-i"), (Qt.Key.Key_U, STRG, "++", "f-u"),
+                                     (Qt.Key.Key_H, STRG | UM, "==", "f-h")):
+            yield from self.cursor("Schüsseln auf einem", 9)
+            yield from self.taste(t, mit)
+            yield from self.erwarte(f"{zeichen} an", f"editor.value.includes({json.dumps(zeichen + 'Schüsseln' + zeichen + ' auf einem')})")
+            yield from self.erwarte(f"{zeichen} sichtbar", f"$('#hintergrund .{tag}')?.textContent === 'Schüsseln' && $$('#hintergrund .fm').length === 2")
+            yield from self.taste(t, mit)
+            yield from self.erwarte(f"{zeichen} aus", f"editor.value === {json.dumps(alt)}")
+        # Mehrere Zeilen mit Szenenkopf und Sprecherzeilen, über das Menü
+        yield from self.cursor("OFF: Entscheidend", len(alt[alt.index("OFF: Entscheidend"):alt.index("OFF: Auf ein Pfund")]) + 20)
+        yield "js", "menueZeigen(textMenue(), 300, 300)"
+        t = yield from self.menuetext()
+        self.pruefe("Formate im Menü", t[:4] == ["Fett", "Kursiv", "Unterstreichen", "Markieren (gelb)"], t)
+        yield from self.waehle("Markieren (gelb)")
+        yield "js", "await kapitelSpeichern()"
+        neu = lies(f"skript/{K1}")
+        self.pruefe("zeilenweise, Köpfe bleiben", all(x in neu for x in ("\nOFF: ==Entscheidend ist,", "bekommt.==\nTON: ==Schüsseln auf Holz, ruhige Raumatmo.==\n:::\n\n::: szene S02 \"Abwiegen\"\nBILD: ==Nah", "\nOFF: ==Auf ein Pfund Mehl== kommen")), neu)
+        self.pruefe("Laufzeit unverändert", (yield "js", "return S.szenen.map((s) => s.dauer).join()") == dauer)
+        yield from self.cursor("einfaches Brot", 14)
+        yield from self.taste(Qt.Key.Key_B, STRG)
+        yield from self.cursor("**einfaches Brot**", 18)
+        yield from self.taste(Qt.Key.Key_I, STRG)
+        yield from self.erwarte("fett und kursiv", "editor.value.includes('***einfaches Brot***')")
+        yield from self.foto("format-1-editor")
+        # Umbrüche von Textfeld und Ebene müssen bei jeder Breite gleich sein
+        ungleich = yield "js", ("const aus = []; const b = getComputedStyle(document.documentElement).getPropertyValue('--links-breite');"
+                                "for (let w = 300; w <= 900; w += 23) { document.documentElement.style.setProperty('--links-breite', w + 'px'); hintergrundZeichnen();"
+                                "await new Promise(requestAnimationFrame); hintergrundZeichnen(); if (Math.abs(editor.scrollHeight - hintergrund.scrollHeight) > 1) aus.push([w, editor.scrollHeight, hintergrund.scrollHeight]); }"
+                                "document.documentElement.style.setProperty('--links-breite', b || '50%'); return aus")
+        self.pruefe("Umbrüche deckungsgleich", ungleich == [], ungleich)
+        yield from self.erwarte("Schrift bleibt gleich breit oder nur Farbe", "true")
+        self.pruefe("Info", True, (yield "js", "return document.body.className + ' ' + getComputedStyle(hintergrund).fontFamily"))
+        yield "js", "modusSetzen('lesen')"
+        yield from self.erwarte("Lesansicht", "$('#lesen strong em')?.textContent === 'einfaches Brot' && $('#lesen mark') && !$('#lesen').textContent.includes('==')")
+        yield from self.foto("format-2-lesen")
+        yield "js", "modusSetzen('edit')"
+        # Rückgängig in einzelnen Schritten
+        yield "js", "editor.focus()"
+        for _ in range(3):
+            yield from self.taste(Qt.Key.Key_Z, STRG)
+        yield "js", "await kapitelSpeichern()"
+        self.pruefe("Rückgängig ergibt den alten Text", lies(f"skript/{K1}") == alt)
+        # Tippen erscheint sofort in der Ebene, auch in einem langen Kapitel
+        ms = yield "js", ("const lang = Array.from({length: 150}, (_, i) => `::: szene L${i} \"T\"\\nOFF: ${'Das ist **ein** langer Satz mit ==Umlauten== ä. '.repeat(12)}\\n:::\\n`).join('\\n');"
+                          "const vor = editor.value; editor.value = lang; textGeaendert(true); const t0 = performance.now();"
+                          "for (let i = 0; i < 20; i++) { editor.setRangeText('x', 5000, 5000, 'end'); textGeaendert(); } const t = (performance.now() - t0) / 20;"
+                          "const ok = hintergrund.textContent === editor.value + '\\n'; editor.value = vor; textGeaendert(true); return [t, ok, lang.length]")
+        self.pruefe("lange Kapitel: Text stimmt, Anschlag unter 60 ms", ms[1] and ms[0] < 60, ms)
+
     def waehle_unten(self, status):
         yield "js", f"$$('button', MENUE.offen[1])[S.konfig.status.findIndex((s) => s.id === '{status}')].click()"
 

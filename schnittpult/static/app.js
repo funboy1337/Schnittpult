@@ -152,7 +152,7 @@ function szenenParsen(text) {
     if (!akt) return;
     const gespr = inhalt.filter((z) => GESPROCHEN.test(z));
     const basis = gespr.length ? gespr : inhalt;
-    const w = basis.reduce((n, z) => n + (z.replace(GESPROCHEN, "").match(/[\p{L}\p{N}_]+/gu) || []).length, 0);
+    const w = basis.reduce((n, z) => n + (ohneFormat(z.replace(GESPROCHEN, "")).match(/[\p{L}\p{N}_]+/gu) || []).length, 0);
     akt.ende = ende;
     akt.dauer = akt.dauerFest != null ? akt.dauerFest : (w / wpm) * 60;
     aus.push(akt);
@@ -173,12 +173,7 @@ function szenenParsen(text) {
 }
 
 // ------------------------------------------------------------ Mini-Markdown (Lesansicht)
-function inline(t) {
-  return esc(t)
-    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/(^|[^*\w])\*(?!\s)(.+?)(?<!\s)\*(?!\w)/g, "$1<em>$2</em>")
-    .replace(/`([^`]+)`/g, "<code>$1</code>");
-}
+const inline = formatHtml;
 
 function markdown(text) {
   const aus = [];
@@ -226,6 +221,7 @@ function markdown(text) {
 
 // ------------------------------------------------------------ Start
 async function start() {
+  schriftPruefen();
   const p = await api("GET", "/api/projekt");
   S.konfig = p.konfig;
   S.kapitel = p.kapitel;
@@ -338,8 +334,9 @@ let renderTimer, speicherTimer;
 function textGeaendert(sofort = false) {
   S.szenen = szenenParsen(editor.value);
   clearTimeout(renderTimer);
+  hintergrundZeichnen();  // sofort: Den Text zeigt diese Ebene, das Textfeld selbst ist durchsichtig
   const tu = () => {
-    hintergrundZeichnen();
+    deckungPruefen();
     szenenListeZeichnen();
     if (S.modus === "lesen") lesenZeichnen();
     $("#kapitelinfo").textContent = `${S.szenen.length} Szenen · ≈ ${dauerText(S.szenen.reduce((a, s) => a + s.dauer, 0))} min`;
@@ -347,23 +344,54 @@ function textGeaendert(sofort = false) {
   if (sofort) tu(); else renderTimer = setTimeout(tu, 120);
 }
 
+/** Zeichnet den Text hinter dem durchsichtigen Textfeld, Zeichen für Zeichen deckungsgleich. Bei jedem Tastendruck,
+    deshalb werden nur die Blöcke (Szenen und der Text dazwischen) ersetzt, die sich geändert haben. */
 function hintergrundZeichnen() {
   const zeilen = editor.value.split("\n");
   const start = new Map(S.szenen.map((s) => [s.start, s]));
+  const bloecke = [];
   let html = "", offen = null;
+  const fertig = () => { if (html) bloecke.push(html + "</div>"); html = ""; offen = null; };
   zeilen.forEach((z, i) => {
     const s = start.get(i);
     if (s) {
-      if (offen) html += "</div>";
+      fertig();
       offen = s;
-      html += `<div class="sz${s.id === S.aktSzene ? " aktiv" : ""}" data-sid="${esc(s.id)}" style="--f:${farbe(s.id)}"><span class="kopfzeile">${esc(z)}</span>\n`;
-    } else html += esc(z) + "\n";
-    if (offen && i === offen.ende) { html += "</div>"; offen = null; }
+      html = `<div class="sz${s.id === S.aktSzene ? " aktiv" : ""}" data-sid="${esc(s.id)}" style="--f:${farbe(s.id)}"><span class="kopfzeile">${esc(z)}</span>\n`;
+    } else html = (html || "<div>") + formatEbene(z) + "\n";
+    if (offen && i === offen.ende) fertig();
   });
-  if (offen) html += "</div>";
-  hintergrund.innerHTML = html;
+  fertig();
+  const alt = hintergrund.bloecke && hintergrund.childElementCount === hintergrund.bloecke.length ? hintergrund.bloecke : [];
+  if (!alt.length) hintergrund.replaceChildren();
+  const n = Math.min(alt.length, bloecke.length);
+  let v = 0, h = 0;
+  while (v < n && alt[v] === bloecke[v]) v++;
+  while (h < n - v && alt[alt.length - 1 - h] === bloecke[bloecke.length - 1 - h]) h++;
+  const weg = [...hintergrund.children].slice(v, alt.length - h), danach = hintergrund.children[alt.length - h] || null;
+  weg.forEach((e) => e.remove());
+  const t = document.createElement("template");
+  t.innerHTML = bloecke.slice(v, bloecke.length - h).join("");
+  hintergrund.insertBefore(t.content, danach);
+  hintergrund.bloecke = bloecke;
   hintergrund.style.width = editor.clientWidth + "px";
   hintergrund.scrollTop = editor.scrollTop;
+}
+
+/** Brechen Textfeld und Ebene verschieden um, stünde der Cursor neben dem Text. Dann lieber nur Farbe als fette Schrift. */
+function deckungPruefen() {
+  if (!editor.clientHeight || Math.abs(editor.scrollHeight - hintergrund.scrollHeight) <= 2) return;
+  document.body.classList.add("format-nur-farbe");
+  hintergrund.scrollTop = editor.scrollTop;
+}
+/** Manche Schriften machen fette oder kursive Zeichen breiter. Dort wird von vornherein nur farbig ausgezeichnet. */
+function schriftPruefen() {
+  const p = document.createElement("div");
+  p.innerHTML = ["", "f-b", "f-i", "f-b f-i"].map((k) => `<span class="${k}" style="position:absolute;visibility:hidden;white-space:pre">${"Die Größe übermäßig, 0123 iIlW".repeat(8)}</span>`).join("");
+  hintergrund.append(p);
+  const b = [...p.children].map((s) => s.getBoundingClientRect().width);
+  p.remove();
+  document.body.classList.toggle("format-nur-farbe", b.some((x) => Math.abs(x - b[0]) > 0.6));
 }
 
 function szenenListeZeichnen() {
@@ -491,7 +519,7 @@ async function kapitelSichern() {
       if (editor.value !== text) { kapitelPlanen(); if (L.an) entwurfPlanen(); }
       const k = S.kapitel.find((x) => x.datei === datei);
       const h = /^# (.+)$/m.exec(text);
-      if (k && h && k.titel !== h[1].trim()) { k.titel = h[1].trim(); kapitelListeZeichnen(); }
+      if (k && h && k.titel !== ohneFormat(h[1].trim())) { k.titel = ohneFormat(h[1].trim()); kapitelListeZeichnen(); }
       return;
     } catch (e) {
       if (e.status === 409 && L.an && e.daten) {
@@ -575,7 +603,7 @@ function modusSetzen(m) {
   $("#modus-lesen").classList.toggle("aktiv", m === "lesen");
   $("#editor-rahmen").hidden = m !== "edit";
   lesen.hidden = m !== "lesen";
-  $("#szene-einfuegen").disabled = m !== "edit";
+  $("#szene-einfuegen").disabled = $("#text-mehr").disabled = m !== "edit";
   if (m === "lesen") { lesenZeichnen(); kapitelSpeichern(); }
   else hintergrundZeichnen();
   if (S.aktSzene) requestAnimationFrame(() => springeZuSzene(S.aktSzene));
@@ -628,7 +656,7 @@ lesen.addEventListener("dblclick", (e) => {
 let ladeZaehler = 0, wahlZaehler = 0;
 function szeneMarkieren(sid) {
   S.aktSzene = sid;
-  $$(".sz", hintergrund).forEach((d) => d.classList.toggle("aktiv", d.dataset.sid === sid));
+  hintergrundZeichnen();
   $$(".szene", lesen).forEach((d) => d.classList.toggle("aktiv", d.dataset.sid === sid));
   $$("#szenenliste li").forEach((li) => li.classList.toggle("aktiv", li.dataset.sid === sid));
 }

@@ -59,6 +59,9 @@ class Bedienung(unittest.TestCase):
     def test_zweites_geraet(self):
         self.fahren("zweites_geraet")
 
+    def test_formatierung(self):
+        self.fahren("formatierung")
+
     def test_menues(self):
         self.fahren("menues")
 
