@@ -162,16 +162,18 @@ def text_lesen(p: Path) -> str:
     return p.read_text("utf-8-sig")
 
 
-def ersetzen(quelle: Path, ziel: Path, windows=WINDOWS, frist=3.0):
+def ersetzen(quelle: Path, ziel: Path, windows=WINDOWS, frist=3.0, behalten=False):
     """os.replace, aber unter Windows mit Geduld: Virenscanner, Cloud-Sync oder ein Player halten
-    Dateien oft kurz offen, dann scheitert das Ersetzen mit PermissionError."""
+    Dateien oft kurz offen, dann scheitert das Ersetzen mit PermissionError.
+    Danach wird die Quelle gelöscht, sie ist sonst immer eine Zwischendatei. behalten: Sie ist das Original und bleibt."""
     ende, pause = time.monotonic() + frist, 0.02
     while True:
         try:
             return os.replace(quelle, ziel)
         except PermissionError:
             if not windows or time.monotonic() > ende:
-                Path(quelle).unlink(missing_ok=True)
+                if not behalten:
+                    Path(quelle).unlink(missing_ok=True)
                 raise
             time.sleep(pause)
             pause = min(pause * 2, 0.4)
@@ -237,10 +239,12 @@ def im_ordner_zeigen(p: Path) -> bool:
 
 
 def prozess_optionen(windows=WINDOWS) -> dict:
-    """Ohne CREATE_NO_WINDOW blitzt unter Windows bei jedem ffmpeg-Aufruf ein Konsolenfenster auf."""
-    if not windows:
-        return {}
-    return {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000), "stdin": subprocess.DEVNULL}
+    """Ohne DEVNULL liest ffmpeg die Eingabe des Schnittpults mit (etwa das Terminal, aus dem es gestartet wurde).
+    Ohne CREATE_NO_WINDOW blitzt unter Windows bei jedem ffmpeg-Aufruf ein Konsolenfenster auf."""
+    aus = {"stdin": subprocess.DEVNULL}
+    if windows:
+        aus["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    return aus
 
 
 class LokalerServer(ThreadingHTTPServer):

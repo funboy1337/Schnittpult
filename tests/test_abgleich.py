@@ -461,6 +461,30 @@ class Kopien(Mit):
         self.assertTrue(self.L.kopie_mischen(s, {k["id"]: "meins" for k in r["konflikte"]}, anwenden=True)["erledigt"])
         self.assertEqual(json.loads(self.lies("szenen/S01.json"))["notiz"], "aus Kopie")
 
+    def test_gesperrte_kopie_bleibt_liegen(self):
+        """Hält ein anderes Programm die Kopie offen, scheitert das Wegräumen. Gelöscht werden darf sie dabei nicht."""
+        k = "skript/01-teig (conflicted copy 2026-01-02 101010).md"
+        self.lege(k, A + "Nur in der Kopie\n")
+        self.runde()
+        inhalt, echt = self.lies(k), os.replace
+
+        def gesperrt(q, z):
+            if Path(q).name == Path(k).name:
+                raise PermissionError(13, "gesperrt")
+            return echt(q, z)
+        wahl = {x["id"]: "fremd" for x in self.L.kopie_mischen(k)["konflikte"]}
+        with mock.patch("os.replace", gesperrt), self.assertRaises(PermissionError):
+            self.L.kopie_mischen(k, wahl, anwenden=True)
+        self.assertTrue((self.w / k).exists(), "Konfliktkopie ist weg")
+        self.assertEqual(self.lies(k), inhalt)
+        self.runde()
+        self.assertEqual([x["datei"] for x in self.L.lage()["kopien"]], [k])
+        # Beim nächsten Versuch geht es, und nichts steht doppelt da
+        r = self.L.kopie_mischen(k, anwenden=True)
+        self.assertTrue(r["erledigt"], r)
+        self.assertEqual(self.lies("skript/01-teig.md").count("Nur in der Kopie"), 1)
+        self.assertEqual(self.lies("erledigte-kopien/" + Path(k).name), inhalt)
+
     def test_schon_enthalten(self):
         n = "skript/01-teig.md"
         meins = A.replace("Eins", "Mein Satz")

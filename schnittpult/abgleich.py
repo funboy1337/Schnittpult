@@ -791,7 +791,7 @@ class Abgleich:
                 while ziel.exists():
                     ziel = ablage / f"{q.stem}_{n}{q.suffix}"
                     n += 1
-                plattform.ersetzen(q, ziel)
+                plattform.ersetzen(q, ziel, behalten=True)
                 self.stand.pop(rel, None)
                 self.linien.pop(rel, None)
                 self._kopien_suchen()

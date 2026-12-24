@@ -4,6 +4,7 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -144,6 +145,15 @@ class Dateien(unittest.TestCase):
             plattform.ersetzen(a, b, windows=True)
         self.assertEqual((b.read_text(), len(versuche)), ("neu", 4))
 
+    def test_hilfsprogramme_lesen_die_eingabe_nicht_mit(self):
+        """ffmpeg liest sonst mit, was für das Schnittpult bestimmt ist."""
+        kind = "import sys; sys.stdin.read()"
+        eltern = (f"import subprocess, sys; sys.path.insert(0, {str(BASIS / 'schnittpult')!r}); import plattform; "
+                  f"subprocess.run([sys.executable, '-c', {kind!r}], **plattform.prozess_optionen()); print(sys.stdin.read())")
+        r = subprocess.run([sys.executable, "-c", eltern], input="für uns", capture_output=True, text=True, timeout=60,
+                           encoding="utf-8", env={**os.environ, "PYTHONUTF8": "1"})
+        self.assertEqual(r.stdout.strip(), "für uns", r.stderr)
+
     def test_ersetzen_gibt_auf_und_raeumt_auf(self):
         a, b = self.o / "a", self.o / "b"
         for windows, frist in ((True, 0.1), (False, 3)):
@@ -186,7 +196,7 @@ class Dateien(unittest.TestCase):
 
 class System(unittest.TestCase):
     def test_prozess_ohne_konsole(self):
-        self.assertEqual(plattform.prozess_optionen(False), {})
+        self.assertEqual(plattform.prozess_optionen(False), {"stdin": subprocess.DEVNULL})
         self.assertEqual(plattform.prozess_optionen(True)["creationflags"], 0x08000000)
 
     def test_mitgeliefertes_ffmpeg_zuerst(self):
