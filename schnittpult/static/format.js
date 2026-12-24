@@ -68,12 +68,20 @@ function formatHtml(zeile) {
 }
 
 /** Für die Ebene hinter dem Textfeld: jedes Zeichen bleibt, die Auszeichnung selbst ist blass */
-function formatEbene(zeile) {
-  if (!/[*+=`]/.test(zeile)) return esc(zeile);
-  return zerlegen(zeile).map((s) => {
-    const t = esc(zeile.slice(s.von, s.bis));
-    return s.marke ? `<span class="fm">${t}</span>` : s.f.size ? `<span class="${[...s.f].map((a) => "f-" + a).join(" ")}">${t}</span>` : t;
-  }).join("");
+function formatEbene(zeile, stellen = []) {  // stellen: [[von, bis)] mit einer Notiz, sie bekommen eine gepunktete Linie
+  if (!/[*+=`]/.test(zeile) && !stellen.length) return esc(zeile);
+  const grenzen = [...new Set(stellen.flat())].sort((a, b) => a - b);
+  let aus = "";
+  for (const s of zerlegen(zeile)) {
+    for (let von = s.von; von < s.bis;) {
+      const bis = grenzen.find((g) => g > von && g < s.bis) || s.bis;
+      const k = [s.marke ? "fm" : "", ...[...s.f].map((a) => "f-" + a), stellen.some(([a, b]) => von >= a && bis <= b) ? "n-st" : ""].filter(Boolean).join(" ");
+      const t = esc(zeile.slice(von, bis));
+      aus += k ? `<span class="${k}">${t}</span>` : t;
+      von = bis;
+    }
+  }
+  return aus;
 }
 
 // ------------------------------------------------------------ An- und ausschalten

@@ -310,7 +310,7 @@ async function szeneAbgleichen(wahl) {
     }
     L.szeneKonflikt = null;
     szeneOffen = !r.wie_fremd;
-    S.status[d.id] = { status: neu.status, clips: neu.clips.length };
+    S.status[d.id] = szeneKurz(neu);
     leistenZeichnen();
     await api("POST", "/api/uebernommen", { art: "szene", name: d.id, version: r.version, unveraendert: r.wie_fremd });
     if (szeneOffen) szenePlanen(); else if (!kapitelOffen()) speicherAnzeige("gespeichert");
@@ -345,7 +345,7 @@ async function szeneNebenbeiSpeichern(d) {
 }
 
 // ---- Panel ändern, ohne es neu aufzubauen
-const feldSchluessel = (f) => f.classList.contains("notiz") ? "notiz" : f.dataset.rasterZeile ? `r|${f.dataset.rasterZeile}|${f.dataset.spalte}`
+const feldSchluessel = (f) => f.classList.contains("notiz") ? "notiz" : f.dataset.notizText ? `n|${f.dataset.notizText}` : f.dataset.rasterZeile ? `r|${f.dataset.rasterZeile}|${f.dataset.spalte}`
   : f.dataset.feld && f.closest(".clip") ? `c|${f.closest(".clip").dataset.clip}|${f.dataset.feld}` : "";
 const FELDER = "input, textarea, select";
 const geschuetzt = (el) => el.contains(document.activeElement) || !!el.querySelector("video, audio");
@@ -371,7 +371,7 @@ function panelAngleichen(neueDaten) {
 
 function kennung(el) {
   const d = el.dataset, f = el.matches("tr, td") && $("[data-raster-zeile]", el);
-  return el.tagName + ":" + (d.clip || d.status || (d.rasterZeile ? d.rasterZeile + d.spalte : "") || d.feld
+  return el.tagName + ":" + (d.clip || d.notiz || d.status || (d.rasterZeile ? d.rasterZeile + d.spalte : "") || d.feld
     || (f ? (el.tagName === "TR" ? f.dataset.rasterZeile : f.dataset.spalte) : "") || el.id || d.aktion || d.art || el.classList[0] || "");
 }
 function mitKennung(eltern) {
@@ -463,8 +463,8 @@ function lageAnwenden(l) {
     if (szeneOffen) szenePlanen();
   }
   if (anders("szenen")) {
-    S.status = Object.fromEntries(Object.entries(l.szenen).map(([k, v]) => [k, { status: v.status, clips: v.clips }]));
-    if (S.daten && szeneOffen) S.status[S.daten.id] = { status: S.daten.status, clips: S.daten.clips.length };
+    S.status = Object.fromEntries(Object.entries(l.szenen).map(([k, v]) => [k, { status: v.status, clips: v.clips, notizen: v.notizen, stellen: v.stellen }]));
+    if (S.daten && szeneOffen) S.status[S.daten.id] = szeneKurz(S.daten);
     if (S.modus === "edit") hintergrundZeichnen(); else if (alt) lesenZeichnen();
   }
   szenenListeZeichnen();

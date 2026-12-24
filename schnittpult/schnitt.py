@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 from fractions import Fraction
 from math import gcd
 
+import abgleich
 import plattform
 
 FPS_ERLAUBT = (24, 25, 30, 50, 60)
@@ -104,7 +105,9 @@ def zeitleiste(P, umfang="film", quelle="fallback", fps=25) -> dict:
         erste = True
         for s in P.szenen_parsen(text):
             d = daten.get(s["id"], {"clips": [], "raster": [], "notiz": ""})
-            notizen = [d.get("notiz", "")] + [(r.get("werte") or {}).get("notizen", "") for r in d.get("raster", [])]
+            offen = [(f"„{' '.join(str(n['stelle'].get('zitat', '')).split())}“ " if isinstance(n.get("stelle"), dict) else "") + str(n["text"])
+                     for n in abgleich.offene_notizen(d)]
+            notizen = [d.get("notiz", "")] + offen + [(r.get("werte") or {}).get("notizen", "") for r in d.get("raster", [])]
             notiz = " | ".join(x.strip() for x in notizen if x and x.strip())
             e = {"kapitel": kap["titel"], "kapitel_datei": kap["datei"], "kapitelanfang": erste,
                  "id": s["id"], "titel": s["titel"], "notiz": notiz, "start": pos, "status": d.get("status", "geplant")}

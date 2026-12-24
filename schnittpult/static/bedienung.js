@@ -4,7 +4,8 @@
 // ------------------------------------------------------------ Das Menü
 // Ein Eintrag: {text, tu, kuerzel?, aus?: "Grund, warum es gerade nicht geht", an?: Häkchen, farbe?, unter?: Einträge oder Funktion}
 // oder "-" für einen Trenner. Bedienbar mit Maus, Pfeiltasten, Enter und Esc.
-const MENUE = { offen: [], vorher: null };
+const MENUE = { offen: [], vorher: null, feldAktiv: null };
+const MAC = /Mac/.test(navigator.platform);
 
 function menueZu(zurueck = true) {
   if (!MENUE.offen.length) return;
@@ -98,7 +99,9 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (ev.key === "ContextMenu" || (ev.key === "F10" && ev.shiftKey)) {
-    const el = document.activeElement, eintraege = menueFuer(el);
+    const el = document.activeElement;
+    MENUE.feldAktiv = el;
+    const eintraege = menueFuer(el);
     if (!eintraege) return;
     ev.preventDefault();
     MENUE.taste = performance.now();
@@ -107,6 +110,12 @@ document.addEventListener("keydown", (ev) => {
     hintergrundZeichnen();
     menueZeigen(eintraege, r.left + 40, Math.max(r.top, Math.min(r.bottom - 40, r.top + yVon(editor.selectionEnd) - editor.scrollTop + 22)));
   }
+}, true);
+// Rechtsklick auf eine Notiz: ihr Menü. Wird gerade darin geschrieben, bleibt es beim gewöhnlichen Menü für Text.
+document.addEventListener("mousedown", (e) => {
+  if (e.button !== 2 && !(MAC && e.ctrlKey)) return;
+  MENUE.feldAktiv = document.activeElement;
+  if (e.target.classList.contains("notiz-feld") && e.target !== document.activeElement) e.preventDefault();
 }, true);
 document.addEventListener("mousedown", (e) => { MENUE.taste = -1e9; if (!e.target.closest(".rkmenue")) menueZu(false); }, true);
 window.addEventListener("blur", () => menueZu(false));
@@ -138,6 +147,8 @@ for (const l of ["#kapitelliste", "#szenenliste"]) $(l).addEventListener("keydow
 function menueFuer(el) {
   if (!el || !el.closest) return null;
   if (el === editor) return textMenue();
+  const n = el.closest(".notiz-eintrag");
+  if (n && !(el.matches("textarea") && MENUE.feldAktiv === el)) return notizMenue(n.dataset.notiz);
   if (el.matches("input, textarea, select")) return null;
   const k = el.closest("#kapitelliste li[data-datei]"), s = el.closest("#szenenliste li[data-sid]"), c = el.closest(".clip");
   if (k) return kapitelMenue(k.dataset.datei);
@@ -169,6 +180,7 @@ function textMenue() {
     const kopf = editor.value.split("\n").slice(a.erste, a.letzte + 1).some((z) => /^\s*:::/.test(z));
     return [
       ...Object.keys(FORMATE).map((f) => ({ text: FORMAT_NAME[f], kuerzel: taste(FORMAT_TASTE[f]), tu: () => formatieren(f), aus: gesperrt })), "-",
+      { text: "Notiz dazu …", tu: notizZurAuswahl, aus: gesperrt || stelleAusAuswahl().fehler || "" },
       { text: "Neue Szene daraus", tu: neueSzeneAusAuswahl, aus: gesperrt || (kopf ? "Die Auswahl geht über den Rand einer Szene" : "") }, "-",
       { text: "Ausschneiden", kuerzel: taste("X"), tu: () => fensterBefehl("cut"), aus: gesperrt },
       { text: "Kopieren", kuerzel: taste("C"), tu: () => fensterBefehl("copy") },
@@ -181,7 +193,6 @@ function textMenue() {
     { text: "Einfügen", kuerzel: taste("V"), tu: () => fensterBefehl("paste"), aus: gesperrt || fenster },
   ];
 }
-const MAC = /Mac/.test(navigator.platform);
 const taste = (t) => (MAC ? "⌘" + t.replace("Umschalt+", "⇧") : "Strg+" + t);
 
 /** Ausschneiden, Kopieren und Einfügen erledigt das Programmfenster: Die Seite selbst darf nicht an die Zwischenablage. */

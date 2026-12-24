@@ -62,6 +62,15 @@ class Bedienung(unittest.TestCase):
     def test_formatierung(self):
         self.fahren("formatierung")
 
+    def test_notizen(self):
+        self.fahren("notizen")
+
+    def test_notizen_ohne_live(self):
+        self.fahren("notizen_ohne_live", live=False)
+
+    def test_notizen_geraete(self):
+        self.fahren("notizen_geraete")
+
     def test_menues(self):
         self.fahren("menues")
 

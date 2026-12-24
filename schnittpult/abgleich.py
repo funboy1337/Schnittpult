@@ -125,6 +125,21 @@ def szene_normal(d: dict) -> dict:
     return aus
 
 
+def offene_notizen(d: dict) -> list[dict]:
+    """Ohne das alte Feld „notiz“"""
+    liste = d.get("notizen")
+    return [n for n in liste if isinstance(n, dict) and not n.get("erledigt") and str(n.get("text") or "").strip()] \
+        if isinstance(liste, list) else []
+
+
+def szene_kurz(d: dict) -> dict:
+    """Was Listen und Farben in der Oberfläche brauchen"""
+    offen = offene_notizen(d)
+    return {"status": d.get("status", "geplant"), "clips": len(d.get("clips") or []),
+            "notizen": len(offen) + bool(str(d.get("notiz") or "").strip()),
+            "stellen": [{"id": n.get("id"), **n["stelle"]} for n in offen if isinstance(n.get("stelle"), dict)]}
+
+
 class Linie:
     """Letzter gemeinsamer Stand und die eigenen Stände danach (Versionen)."""
     def __init__(self, gemeinsam: str):
@@ -876,8 +891,7 @@ class Abgleich:
             for rel, s in self.stand.items():
                 if rel.startswith("szenen/") and rel not in self.kopien:
                     d = json.loads(s["text"])
-                    szenen[Path(rel).stem] = {"status": d.get("status", "geplant"), "clips": len(d.get("clips") or []),
-                                              "version": s["version"]}
+                    szenen[Path(rel).stem] = {**szene_kurz(d), "version": s["version"]}
             return {
                 "nr": self.nr, "an": True, "name": self.e["name"], "kapitel": self.P.kapitel_liste(), "szenen": szenen,
                 "projekt": self.stand.get("projekt.json", {}).get("version", ""), "anwesend": self.anwesend(),

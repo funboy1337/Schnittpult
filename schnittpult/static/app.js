@@ -349,7 +349,7 @@ function textGeaendert(sofort = false) {
 function hintergrundZeichnen() {
   const zeilen = editor.value.split("\n");
   const start = new Map(S.szenen.map((s) => [s.start, s]));
-  const bloecke = [];
+  const bloecke = [], stellen = stellenZeilen(zeilen);
   let html = "", offen = null;
   const fertig = () => { if (html) bloecke.push(html + "</div>"); html = ""; offen = null; };
   zeilen.forEach((z, i) => {
@@ -358,7 +358,7 @@ function hintergrundZeichnen() {
       fertig();
       offen = s;
       html = `<div class="sz${s.id === S.aktSzene ? " aktiv" : ""}" data-sid="${esc(s.id)}" style="--f:${farbe(s.id)}"><span class="kopfzeile">${esc(z)}</span>\n`;
-    } else html = (html || "<div>") + formatEbene(z) + "\n";
+    } else html = (html || "<div>") + formatEbene(z, stellen.get(i)) + "\n";
     if (offen && i === offen.ende) fertig();
   });
   fertig();
@@ -394,10 +394,14 @@ function schriftPruefen() {
   document.body.classList.toggle("format-nur-farbe", b.some((x) => Math.abs(x - b[0]) > 0.6));
 }
 
+function notizZahl(sid) {
+  const n = (S.status[sid] || {}).notizen;
+  return n ? `<span class="notizzahl" title="${n} offene ${n === 1 ? "Notiz" : "Notizen"}">${n}</span>` : "";
+}
 function szenenListeZeichnen() {
   setzen($("#szenenliste"), S.szenen.map((s) =>
     `<li tabindex="0" data-sid="${esc(s.id)}" data-start="${s.start}" class="${s.id === S.aktSzene ? "aktiv" : ""}" title="${esc(s.titel)}">
-      <span class="punkt" style="--f:${farbe(s.id)}"></span><span class="nr">${esc(s.id)}</span><span class="t">${esc(s.titel)}</span>${MEHR}${werHier("szene", s.id)}</li>`).join("")
+      <span class="punkt" style="--f:${farbe(s.id)}"></span><span class="nr">${esc(s.id)}</span><span class="t">${esc(s.titel)}</span>${notizZahl(s.id)}${MEHR}${werHier("szene", s.id)}</li>`).join("")
     || `<li class="leise" style="cursor:default;color:var(--leise)">Noch keine Szenen</li>`);
 }
 
@@ -681,6 +685,7 @@ async function szeneWaehlen(sid) {
   szeneMarkieren(sid);
   hierMelden();
   S.offenePlayer.clear();
+  N.entwurf = null;
   if (!sid) {
     ladeZaehler++;
     S.daten = null;
@@ -734,7 +739,7 @@ async function szeneSichern() {
       const r = await api("PUT", "/api/szene/" + encodeURIComponent(d.id), d).finally(() => (szeneUnterwegs = false));
       geschrieben("szene");
       d.version = r.version;
-      S.status[d.id] = { status: d.status, clips: d.clips.length };
+      S.status[d.id] = szeneKurz(d);
       if (szeneOffen) { szenePlanen(); if (L.an) entwurfPlanen(); }
       else if (!kapitelOffen()) speicherAnzeige("gespeichert");
       return;
@@ -787,7 +792,7 @@ function panelHtml() {
     <div class="sp-wer">${werHier("szene", d.id)}</div>
     ${d._papierkorb && d._papierkorb.da ? `<div class="pk-hinweis"><span>Clips und Notizen dieser Szene liegen im Papierkorb.</span><button class="klein" id="daten-zurueck">Zurückholen</button></div>` : ""}
     <div class="statusleiste">${st.map((s, i) => `${i ? '<span class="pfeil">→</span>' : ""}<button data-status="${esc(s.id)}" style="--f:${s.farbe}" class="${d.status === s.id ? "aktiv" : ""}">${esc(s.name)}</button>`).join("")}</div>
-    <textarea class="feld notiz" placeholder="Notiz zur Szene (Drehort, offene Fragen …)">${esc(d.notiz || "")}</textarea>
+    ${notizenHtml(d)}
 
     <div class="abschnitt art-bearbeitet"><h3>Bearbeitetes Material <span class="anzahl">${bearb.length}</span>
       <span class="rechtsbuendig"><button class="klein" data-clip-neu="bearbeitet">+ Clip zuordnen</button></span></h3>
@@ -906,13 +911,14 @@ panel.addEventListener("click", async (e) => {
   if (!b) return;
   if (b.dataset.status) {
     d.status = b.dataset.status;
-    S.status[d.id] = { status: d.status, clips: d.clips.length };
+    S.status[d.id] = szeneKurz(d);
     $$(".statusleiste button", panel).forEach((x) => x.classList.toggle("aktiv", x === b));
     szeneGeaendert();
     hintergrundZeichnen(); szenenListeZeichnen(); if (S.modus === "lesen") lesenZeichnen();
     return;
   }
   if (b.dataset.clipNeu) return clipZuordnenDialog(b.dataset.clipNeu);
+  if (notizKlick(b)) return;
   if (b.id === "daten-zurueck") return datenZurueck(d.id);
   if (b.id === "raster-neu") {
     d.raster.push({ id: neueId("r"), clip: "", werte: {} });
@@ -979,10 +985,12 @@ panel.addEventListener("keydown", (e) => {
   }
 });
 
+panel.addEventListener("focusout", (e) => { if (e.target.classList.contains("notiz-feld")) notizVerlassen(e.target); });
 panel.addEventListener("input", (e) => {
   const d = S.daten, el = e.target;
   if (!d) return;
-  if (el.classList.contains("notiz")) { d.notiz = el.value; return szeneGeaendert(); }
+  if (el.classList.contains("notiz")) { d.notiz = el.value; return notizenGeaendert(false); }
+  if (el.dataset.notizText) return notizGetippt(el);
   if (el.dataset.rasterZeile) {
     const r = d.raster.find((x) => x.id === el.dataset.rasterZeile);
     if (!r) return;
@@ -1425,7 +1433,7 @@ async function clipsAnhaengen(sid, art, pfade) {
     const frisch = await api("GET", "/api/szene/" + encodeURIComponent(sid));
     const ok = pfade.every((p) => frisch.clips.some((c) => c.pfad === p));
     if (S.daten && S.daten.id === sid && !szeneOffen && !szeneUnterwegs) { S.daten = frisch; panelZeichnen(); }
-    S.status[sid] = { status: frisch.status, clips: frisch.clips.length };
+    S.status[sid] = szeneKurz(frisch);
     szenenListeZeichnen();
     return ok;
   } catch (e) {

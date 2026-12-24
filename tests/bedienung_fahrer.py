@@ -520,6 +520,123 @@ class Ablauf:
     def menues_ohne_live(self):
         yield from self.menues()
 
+    # ---- Notizen
+    def notizen(self):
+        STRG = Qt.KeyboardModifier.ControlModifier
+        alt = lies(f"skript/{K1}")
+        yield "js", "springeZuSzene('S01')"
+        yield from self.erwarte("S01 offen", "S.daten?.id === 'S01'")
+        alte = daten("S01")["notiz"]
+        yield from self.erwarte("alte Notiz ist der erste Eintrag, ohne Haken",
+                                f"$('.notiz-eintrag', panel).dataset.notiz === 'alt' && $('textarea.notiz').value === {json.dumps(alte)} && !$('.notiz-eintrag.alt .haken')")
+        yield from self.erwarte("1 offen", "$('.notizen .anzahl').textContent === '1 offen' && $('#szenenliste li[data-sid=S01] .notizzahl').textContent === '1'")
+        # Neue Notiz tippen, Feld wächst mit
+        yield "js", "$('[data-aktion=notiz-neu]').click()"
+        yield from self.tippen("Musik pruefen")
+        yield from self.platte("gespeichert", lambda: [n["text"] for n in daten("S01").get("notizen", [])] == ["Musik pruefen"])
+        yield from self.erwarte("Überschrift zählt beim Tippen mit", "$('.notizen .anzahl').textContent === '2 offen'")
+        n = daten("S01")["notizen"][0]
+        self.pruefe("mit Datum, offen, altes Feld unberührt", n["am"].endswith("Z") and n["erledigt"] is False and "stelle" not in n and daten("S01")["notiz"] == alte, n)
+        hoehe = yield "js", "return document.activeElement.offsetHeight"
+        yield from self.tippen(" und noch viel mehr Text, damit das Feld umbrechen muss und mitwachsen kann, ohne dass jemand zieht")
+        yield from self.erwarte("Feld wächst mit", f"document.activeElement.offsetHeight > {hoehe or 0} + 15 && document.activeElement.scrollHeight <= document.activeElement.clientHeight + 2")
+        # Leer gelassen: Nichts entsteht
+        yield "js", "$('[data-aktion=notiz-neu]').click()"
+        yield from self.erwarte("Entwurf da", "$$('.notiz-eintrag', panel).length === 3")
+        yield "js", "editor.focus()"
+        yield from self.erwarte("leerer Entwurf verschwindet", "$$('.notiz-eintrag', panel).length === 2")
+        # An einer Textstelle, über das Menü, die Auswahl reicht über eine Formatierung hinweg
+        yield from self.cursor("aus Mehl, Wasser", 8)
+        yield from self.taste(Qt.Key.Key_B, STRG)
+        yield from self.cursor("besteht ", len("besteht **aus Mehl**, Wasser"))
+        yield "js", "menueZeigen(textMenue(), 300, 300)"
+        t = yield from self.menuetext()
+        self.pruefe("Menü bei Auswahl wie zugesagt", t == ["Fett", "Kursiv", "Unterstreichen", "Markieren (gelb)", "Notiz dazu …", "Neue Szene daraus",
+                                                           "Ausschneiden", "Kopieren", "Einfügen"], t)
+        yield from self.waehle("Notiz dazu …")
+        yield from self.erwarte("Feld hat den Cursor", "document.activeElement.dataset.notizText")
+        yield from self.tippen("Stimmt das?")
+        yield "js", "await szeneSpeichern(); await kapitelSpeichern()"
+        n = daten("S01")["notizen"][-1]
+        self.pruefe("Zitat ohne Auszeichnung", n["text"] == "Stimmt das?" and n["stelle"]["zitat"] == "besteht aus Mehl, Wasser", n)
+        self.pruefe("im Skript steht davon nichts", lies(f"skript/{K1}") == alt.replace("aus Mehl, Wasser", "**aus Mehl**, Wasser"))
+        linie = "$$('#hintergrund .n-st').map((x) => x.textContent).join('')"
+        yield from self.erwarte("gepunktete Linie an der Stelle", linie + " === 'besteht **aus Mehl**, Wasser'")
+        yield from self.foto("notizen-1")
+        # Klick springt hin, auch aus der Lesansicht
+        yield "js", "modusSetzen('lesen'); $('.notiz-stelle').click()"
+        yield from self.erwarte("springt zur Stelle", "S.modus === 'edit' && editor.value.slice(editor.selectionStart, editor.selectionEnd) === 'besteht **aus Mehl**, Wasser'")
+        # Verschoben, geändert, doppelt
+        yield from self.cursor("OFF: Ein einfaches")
+        yield from self.tippen("TON: neu davor ")
+        yield from self.erwarte("verschoben: Linie wandert mit", linie + " === 'besteht **aus Mehl**, Wasser'")
+        yield from self.cursor("besteht", 7)
+        yield from self.tippen("ist")
+        yield from self.erwarte("geändert: keine Linie", "!$('#hintergrund .n-st')")
+        yield "js", "await kapitelSpeichern(); panelAngleichen()"
+        yield from self.erwarte("Textstelle geändert, Notiz bleibt",
+                                "$('.notiz-stelle.weg').textContent === 'Textstelle geändert' && $$('.notiz-feld').some((f) => f.value === 'Stimmt das?')")
+        yield "js", f"textErsetzen({json.dumps(alt)}, 0); await kapitelSpeichern()"
+        yield from self.erwarte("wieder da, auch ohne Fettschrift", linie + " === 'besteht aus Mehl, Wasser'")
+        orte = yield "js", ("const st = {zitat: 'Teig', davor: 'mal denselben ', danach: '.\\n'};"
+                            "return ['OFF: jedes Mal denselben Teig.\\nOFF: der Teig ruht.\\n', 'x mal denselben Teig.\\ny mal denselben Teig.\\n', 'kein Wort',"
+                            " 'Teig und Teig', 'nur Teig hier'].map((t) => stelleFinden(t, st))")
+        self.pruefe("eindeutig ja, doppelt oder ohne Umgebung nein", orte == [[25, 29], None, None, None, None], orte)
+        yield from self.cursor("OFF: Auf ein Pfund", 300)
+        f = yield "js", "return stelleAusAuswahl().fehler"
+        self.pruefe("über Szenen hinweg gibt es keine Stelle", f and "innerhalb einer Szene" in f, f)
+        # Abhaken, erledigte anzeigen, Menü
+        yield from self.cursor("OFF: Ein einfaches")
+        yield from self.erwarte("S01 offen", "S.daten?.id === 'S01'")
+        yield "js", "$$('.haken', panel)[0].click()"
+        yield from self.erwarte("erledigt verschwindet, Zahl sinkt", "$('.notiz-fertig').textContent.includes('1 erledigte anzeigen') && $('.notizen .anzahl').textContent === '2 offen'"
+                                " && $('#szenenliste li[data-sid=S01] .notizzahl').textContent === '2'")
+        yield "js", "await szeneSpeichern()"
+        yield from self.platte("Haken gespeichert", lambda: daten("S01")["notizen"][0]["erledigt"])
+        yield "js", "$('.notiz-fertig').click()"
+        yield from self.erwarte("erledigte werden gezeigt", "$('.notiz-eintrag.erledigt')")
+        yield from self.rechtsklick("$('.notiz-eintrag.erledigt .notiz-feld')")
+        self.pruefe("Notizmenü", (yield from self.menuetext()) == ["Bearbeiten", "Erledigt", "Löschen"], (yield from self.menuetext()))
+        yield from self.foto("notizen-2-menue")
+        yield from self.waehle("Erledigt")
+        yield "js", "await szeneSpeichern()"
+        yield from self.platte("wieder offen", lambda: not daten("S01")["notizen"][0]["erledigt"])
+        # Löschen und zurück, neue und alte Notiz
+        yield "js", "await szeneSpeichern()"
+        vorher = daten("S01")
+        for wahl, weg in (("$('.notiz-stelle').closest('.notiz-eintrag')", lambda: len(daten("S01")["notizen"]) == 1),
+                          ("$('.notiz-eintrag.alt')", lambda: not daten("S01").get("notiz"))):
+            yield from self.rechtsklick(wahl)
+            yield from self.waehle("Löschen")
+            yield from self.platte("Notiz gelöscht", weg)
+            yield from self.erwarte("Meldung", "!PK.arbeitet && /Notiz gelöscht/.test($('#toast').textContent)")
+            yield "js", "$('#toast button').click()"
+            yield from self.platte("Rückgängig", lambda: daten("S01") == vorher)
+            yield from self.erwarte("bereit", "!PK.arbeitet")
+
+    def notizen_ohne_live(self):
+        yield from self.notizen()
+
+    def notizen_geraete(self):
+        def dort(tu):  # was die Cloud vom anderen Gerät bringt
+            d = daten("S01")
+            tu(d["notizen"])
+            (W / "szenen/S01.json").write_text(json.dumps(d, ensure_ascii=False, indent=2) + "\n", "utf-8")
+        yield "js", "springeZuSzene('S01')"
+        yield from self.erwarte("S01 offen", "S.daten?.id === 'S01'")
+        yield "js", "$('[data-aktion=notiz-neu]').click()"
+        yield from self.tippen("von hier")
+        yield "js", "await szeneSpeichern()"
+        dort(lambda n: n.append({"id": "nandere", "text": "von dort", "von": "Robin", "am": "2026-01-02T10:00:00Z", "erledigt": False}))
+        yield from self.erwarte("die andere erscheint mit Name, der Cursor bleibt",
+                                "/Robin · /.test($('[data-notiz=nandere] .notiz-wer')?.textContent) && document.activeElement.value === 'von hier'")
+        yield from self.tippen(" weiter")
+        dort(lambda n: next(x for x in n if x["id"] == "nandere").update(erledigt=True))
+        yield "js", "await szeneSpeichern()"  # sonst erst nach der Pause, die Uploads spart
+        ok = yield from self.bis(lambda: {n["text"]: n["erledigt"] for n in daten("S01")["notizen"]} == {"von hier weiter": False, "von dort": True})
+        self.pruefe("beides drin", ok, [lies("szenen/S01.json"), (yield "js", "return [$('#leisten').textContent, $('#speicherstatus').textContent, JSON.stringify(S.daten.notizen), document.activeElement.value, szeneOffen]")])
+        yield from self.erwarte("hier abgehakt", "!$('[data-notiz=nandere]') && $('.notiz-fertig')")
+
 
 zeigen = app.Hauptfenster.show
 

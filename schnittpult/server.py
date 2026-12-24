@@ -321,6 +321,9 @@ class Projekt:
                     pass
         return aus
 
+    def szenen_kurz(self) -> dict[str, dict]:
+        return {k: abgleich.szene_kurz(v) for k, v in self.alle_szenen_daten().items()}
+
     # ---- Übersicht
     def uebersicht(self) -> dict:
         daten = self.alle_szenen_daten()
@@ -736,8 +739,7 @@ class Handler(BaseHTTPRequestHandler):
             if pfad == "/api/live":
                 return self.json(P.live.warten(int(q.get("nr", ["0"])[0])) if P.live else {"nr": 0, "an": False, "name": ""})
             if pfad == "/api/szenen":
-                return self.json({k: {"status": v["status"], "clips": len(v["clips"])}
-                                  for k, v in P.alle_szenen_daten().items()})
+                return self.json(P.szenen_kurz())
             if pfad == "/api/uebersicht":
                 return self.json(P.uebersicht())
             if pfad == "/api/scan":

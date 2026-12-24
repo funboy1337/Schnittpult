@@ -156,7 +156,8 @@ def _nach_schluessel(liste: list) -> dict | None:
 NAMEN = {"notiz": "Notiz", "status": "Status", "clips": "Clip", "raster": "Quellraster", "kommentare": "Kommentar",
          "ein": "In", "aus": "Out", "art": "Einordnung", "version": "Version", "clip": "Clip", "werte": "",
          "quellraster": "Spalte", "titel": "Titel", "woerter_pro_minute": "Sprechtempo", "optionen": "Optionen",
-         "kapitelfolge": "Reihenfolge der Kapitel"}
+         "kapitelfolge": "Reihenfolge der Kapitel", "notizen": "Notiz", "text": "Text", "erledigt": "Erledigt",
+         "stelle": "Textstelle", "von": "Name", "am": "Datum"}
 
 
 def _zeigen(w) -> str:
