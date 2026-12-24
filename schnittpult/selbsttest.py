@@ -5,6 +5,7 @@ Tastatur-Eingaben gehen als echte Qt-Tastenereignisse ans Fenster; Menüpunkte w
 ausgelöst. Exporte landen ohne Dialog im Ausgabeordner. Am Ende: ergebnis.json + Bildschirmfotos.
 """
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -186,11 +187,27 @@ def starten(f, aus: Path):
         notiere("Einfügen: Datei kopiert, Original bleibt", ziel.is_file() and ziel.read_bytes() == aussen.read_bytes() and aussen.is_file())
         notiere("Einfügen: an S01 gehängt", eingetragen(), rel if eingetragen() else f"Seite {seite} · Server {server_lage}")
 
-        # 9) Schließen über das Menü (speichert vorher)
+        # 9) Ungespeicherten Text tippen und sofort beenden: Strg+Q (⌘Q auf dem Mac) oder das Fenster schließen
+        #    (SCHNITTPULT_SELBSTTEST_ENDE=fenster, wie das rote Knöpfchen). Ob der Text ankam, prüft werkzeuge/selbsttest.py.
+        yield ("js", "(()=>{const e=document.querySelector('#editor');e.focus();e.setSelectionRange(e.value.length,e.value.length);return 1})()")
+        f.ansicht.setFocus()
+        yield ("warte", 300)
+        ergebnis.update(ende_text="Ende-Test ungespeichert", ende_datei="skript/01-zutaten.md",
+                        ende_wie=os.environ.get("SCHNITTPULT_SELBSTTEST_ENDE") or "kuerzel")
         ergebnis["ende"] = time.strftime("%H:%M:%S")
         f.selbsttest_ok = ergebnis["alle_ok"] = all(s["ok"] for s in ergebnis["schritte"])
         (aus / "ergebnis.json").write_text(json.dumps(ergebnis, ensure_ascii=False, indent=2), "utf-8")
-        f.findChild(QAction, "Beenden").trigger()
+        QTest.keyClicks(f.ansicht.focusProxy() or f.ansicht, " " + ergebnis["ende_text"])
+        if ergebnis["ende_wie"] == "fenster":
+            f.close()
+        else:
+            QTest.keyClick(f, Qt.Key.Key_Q, Qt.KeyboardModifier.ControlModifier)  # Qt meint damit auf dem Mac ⌘
+        yield ("warte", 8000)
+        if f.isVisible():  # das Kürzel hat nichts ausgelöst
+            ergebnis["ende_offen"] = True
+            f.selbsttest_ok = ergebnis["alle_ok"] = False
+            (aus / "ergebnis.json").write_text(json.dumps(ergebnis, ensure_ascii=False, indent=2), "utf-8")
+            f.findChild(QAction, "Beenden").trigger()
 
     gen = ablauf()
 

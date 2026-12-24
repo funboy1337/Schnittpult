@@ -525,7 +525,7 @@ class Abgleich:
 
     def _rel(self, art, name) -> str:
         p = self.P.datei if art == "projekt" else self.P.kapitel_pfad(name) if art == "kapitel" else self.P.szene_pfad(name)
-        return p.relative_to(self.wurzel).as_posix()
+        return p.relative_to(self.wurzel).as_posix()  # Name wie auf der Platte (kapitel_pfad findet auch NFD), auch als Pfad benutzt
 
     def abgleichen(self, art, name, version, inhalt, wahl=None, unveraendert=False, basis=None) -> dict:
         """Führt die Fassung der Oberfläche mit der Datei zusammen. Ändert nichts; übernommen wird mit uebernommen().

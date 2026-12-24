@@ -63,7 +63,18 @@ function dialog(titel, inhaltHtml, knoepfe = [["ok", "OK", "primaer"]], vorberei
     <div class="dialog-knoepfe">${knoepfe.map(([w, t, k]) => `<button value="${w}" class="${k || ""}">${esc(t)}</button>`).join("")}</div>`;
   if (vorbereiten) vorbereiten(f);
   return new Promise((res) => {
-    d.onclose = () => res({ wert: d.returnValue, form: f });
+    let fertig = false;
+    const ende = (wert) => { if (!fertig) { fertig = true; res({ wert, form: f }); } };
+    // Ein Klick zählt sofort. Das close-Ereignis kommt erst später; wer währenddessen schließt (Fenster zu),
+    // muss schon wissen, was gewählt wurde, z. B. dass ein Einfüge-Auftrag unterwegs ist.
+    f.querySelectorAll(".dialog-knoepfe button").forEach((b) => b.addEventListener("click", (ev) => {
+      if (!f.checkValidity()) return;  // dann zeigt der Browser, was fehlt, und der Dialog bleibt offen
+      ev.preventDefault();
+      d.close(b.value);
+      ende(b.value);
+    }));
+    // Esc. Ein verspätetes close-Ereignis, während schon der nächste Dialog offen ist, gilt nicht.
+    d.onclose = () => { if (!d.open) ende(d.returnValue); };
     d.returnValue = "";
     d.showModal();
     const erstes = f.querySelector("input, select, textarea");
@@ -748,7 +759,7 @@ function panelHtml() {
 function clipHtml(c) {
   const fehlt = c._vorhanden === false;
   const i = c._info || {};
-  const meta = [i.dauer ? dauerText(i.dauer) + " min" : null, i.breite ? `${i.breite}×${i.hoehe}` : null, i.fps ? i.fps + " fps" : null, i.codec].filter(Boolean).join(" · ");
+  const meta = [i.nur_online ? "☁ nur online, wird beim Abspielen geladen" : null, i.dauer ? dauerText(i.dauer) + " min" : null, i.breite ? `${i.breite}×${i.hoehe}` : null, i.fps ? i.fps + " fps" : null, i.codec].filter(Boolean).join(" · ");
   const bild = fehlt || istAudio(c.pfad) ? "ohne" : "";
   const komm = (c.kommentare || []).slice().sort((a, b) => a.t - b.t);
   return `<div class="clip art-${c.art === "bearbeitet" ? "bearbeitet" : "roh"}" data-clip="${esc(c.id)}">

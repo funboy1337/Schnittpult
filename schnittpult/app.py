@@ -30,9 +30,10 @@ from PySide6.QtNetwork import QNetworkCookie  # noqa: E402
 from PySide6.QtWebEngineCore import (QWebEnginePage, QWebEngineProfile, QWebEngineScript,  # noqa: E402
                                      QWebEngineSettings)
 from PySide6.QtWebEngineWidgets import QWebEngineView  # noqa: E402
-from PySide6.QtWidgets import QApplication, QFileDialog, QMainWindow, QMessageBox, QPushButton, QTextBrowser  # noqa: E402
+from PySide6.QtWidgets import (QApplication, QFileDialog, QMainWindow, QMessageBox, QPushButton, QSizePolicy,  # noqa: E402
+                               QTextBrowser, QWidget)  # noqa: E402
 
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 KONFIG = plattform.konfig_ordner() / "einstellungen.json"
 BEVORZUGTER_PORT = 47615
 UPDATE_ERSTMALS = 5_000  # ms nach dem Start
@@ -160,8 +161,10 @@ class Aktualisierer(QObject):
 
     def von_hand(self):
         if not self.programm:
-            QMessageBox.information(self.f, "Updates", f"Schnittpult {VERSION}\n\nDieses Schnittpult läuft nicht aus einer "
-                                    "Installation und kann sich deshalb nicht selbst aktualisieren.")
+            paket = aktualisierung.mac_paket() if plattform.MAC else None
+            grund = (aktualisierung.mac_hindernis(paket) if paket else None) or (
+                "Dieses Schnittpult läuft nicht aus einer Installation und kann sich deshalb nicht selbst aktualisieren.")
+            QMessageBox.information(self.f, "Updates", f"Schnittpult {VERSION}\n\n{grund}")
             return
         self.f.js("SP.meldung('Suche nach Updates …')")
         self.starten(True)
@@ -219,6 +222,18 @@ class Aktualisierer(QObject):
         else:
             self.knopf.setText(f"Version {s['version']} ist bereit – Jetzt neu starten")
         self.knopf.setToolTip("Vorher wird alles gespeichert. Sonst wird das Update beim Beenden installiert.")
+        if plattform.MAC:  # die Menüleiste gehört dort dem System und zeigt keine Knöpfe
+            if not hasattr(self, "leiste"):
+                self.leiste = self.f.addToolBar("Update")
+                self.leiste.setObjectName("update-leiste")
+                self.leiste.setMovable(False)
+                platz = QWidget()
+                platz.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+                self.leiste.addWidget(platz)
+                self.leiste.addWidget(self.knopf)
+            self.knopf.show()
+            self.leiste.show()
+            return
         self.f.menuBar().setCornerWidget(self.knopf)
         self.knopf.show()
         self.f.menuBar().adjustSize()
@@ -245,7 +260,10 @@ class Aktualisierer(QObject):
             gestartet = aktualisierung.installieren(self.ordner, s, self.neustart)
         self.sperre.unlock()
         if self.neustart and not self.sitzungsende:
-            if not plattform.WINDOWS:
+            if plattform.MAC:
+                if not gestartet:  # sonst startet das Austauschskript, notfalls die alte Version
+                    aktualisierung.mac_oeffnen(self.programm)
+            elif not plattform.WINDOWS:
                 aktualisierung.linux_neustart(self.programm)  # bei einem Fehlschlag ist das die alte Version
             elif not gestartet:
                 subprocess.Popen([sys.executable], env=aktualisierung.saubere_umgebung())
@@ -447,7 +465,8 @@ class Hauptfenster(QMainWindow):
         d.aboutToShow.connect(lambda: live.setChecked(abgleich.einstellungen()["an"]))
         self.aktion(d, "Anzeigename …", lambda: self.js("SP.live()"), name="anzeigename")
         d.addSeparator()
-        self.aktion(d, "Beenden", self.close, "Ctrl+Q")  # StandardKey.Quit ist unter Windows leer
+        # StandardKey.Quit ist unter Windows leer. Auf dem Mac wandert der Eintrag ins Programmmenü (⌘Q)
+        self.aktion(d, "Beenden", self.close, "Ctrl+Q").setMenuRole(QAction.MenuRole.QuitRole)
 
         b = mb.addMenu("&Bearbeiten")
         for text, wa, k in [("Rückgängig", WA.Undo, QKeySequence.StandardKey.Undo),
@@ -463,7 +482,8 @@ class Hauptfenster(QMainWindow):
                         else lambda _=False, w=wa: self.seite.triggerAction(w), k)
         b.addSeparator()
         self.aktion(b, "Neue Szene einfügen", lambda: self.js("SP.neueSzene()"), "Ctrl+Shift+N", "neue-szene")
-        self.aktion(b, "Quellraster && Projekt-Einstellungen", lambda: self.js("SP.ansicht('einstellungen')"), "Ctrl+,")
+        self.aktion(b, "Quellraster && Projekt-Einstellungen", lambda: self.js("SP.ansicht('einstellungen')"), "Ctrl+,") \
+            .setMenuRole(QAction.MenuRole.PreferencesRole)
 
         a = mb.addMenu("&Ansicht")
         for i, (text, name) in enumerate([("Skript", "skript"), ("Übersicht", "uebersicht"),
@@ -499,7 +519,7 @@ class Hauptfenster(QMainWindow):
         auto.setChecked(self.updates.automatisch_an())
         h.addSeparator()
         self.aktion(h, f"Version {VERSION}", self.ueber, name="version").setEnabled(False)
-        self.aktion(h, "Über Schnittpult", self.ueber)
+        self.aktion(h, "Über Schnittpult", self.ueber).setMenuRole(QAction.MenuRole.AboutRole)
 
     def verlauf(self, wa):
         self.js(f"SP.rueckgaengig({json.dumps(wa == WA.Redo)})")
@@ -1054,7 +1074,7 @@ def main():
     app = QApplication(sys.argv)
     app.setDesktopFileName("schnittpult")
     icon = HIER / ("schnittpult.ico" if plattform.WINDOWS else "schnittpult.svg")
-    if icon.exists():
+    if icon.exists() and not plattform.MAC:  # auf dem Mac zeigt das Dock das Symbol aus dem App-Paket
         app.setWindowIcon(QIcon(str(icon)))
     if "--nach-update" not in sys.argv and aktualisierung.setup_laeuft():
         QMessageBox.information(None, "Schnittpult", "Das Schnittpult wird gerade aktualisiert.\n"

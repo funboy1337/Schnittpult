@@ -158,7 +158,7 @@ class Mit(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.tmp.cleanup)
         self.t = Path(self.tmp.name).resolve()
-        umg = {n: str(self.t / n) for n in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA")}
+        umg = {n: str(self.t / n) for n in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA", "HOME")}  # HOME: macOS
         p = mock.patch.dict(os.environ, umg)
         p.start()
         self.addCleanup(p.stop)
@@ -570,3 +570,23 @@ class Ausgeschaltet(Mit):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UmlauteVomMac(Mit):
+    """Ein Kapitel, dessen Name auf dem Mac zerlegt (NFD) angelegt wurde, im Live-Abgleich unter Linux."""
+    def test_nfd_kapitel(self):
+        import unicodedata
+        nfd, nfc = (unicodedata.normalize(f, "02-über.md") for f in ("NFD", "NFC"))
+        self.lege("skript/" + nfd, A)
+        self.L = self.neu()
+        for anfrage in (nfc, nfd):  # die Oberfläche kann beide Formen schicken
+            rel = self.L._rel("kapitel", anfrage)
+            self.assertEqual(rel, "skript/" + nfd)
+            r = self.L.abgleichen("kapitel", anfrage, self.v(rel), A + "mein Satz\n")
+            self.assertEqual((r.get("konflikte", []), r.get("text", A + "mein Satz\n")), ([], A + "mein Satz\n"), r)
+        self.L.schreiben(rel, A + "mein Satz\n", self.v(rel))
+        self.assertEqual(sorted(os.listdir(self.w / "skript")), sorted(["01-teig.md", nfd]))  # keine zweite Datei
+        self.assertIn("mein Satz", self.lies("skript/" + nfd))
+        self.lege("skript/" + nfd, A + "mein Satz\nvon draußen\n")
+        self.runde()
+        self.assertTrue(self.L.stand[rel]["text"].endswith("von draußen\n"))

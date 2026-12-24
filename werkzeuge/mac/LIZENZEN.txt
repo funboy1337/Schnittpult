@@ -1,0 +1,33 @@
+Schnittpult für macOS enthält Programme und Bibliotheken anderer Autoren
+=======================================================================
+
+FFmpeg (ffmpeg, ffprobe in Contents/Frameworks/ffmpeg)
+  Lizenz:     GNU Lesser General Public License 2.1 oder neuer (LGPL),
+              Text in Contents/Resources/ffmpeg/LICENSE.txt
+  Fassung:    @FFMPEG@, gebaut aus den Quellen mit werkzeuge/mac/ffmpeg.sh
+  Quelltext:  https://ffmpeg.org/releases/@FFMPEG@.tar.xz
+  Darin fest eingebunden:
+    libvpx @VPX@ (BSD-Lizenz), https://github.com/webmproject/libvpx
+    opus @OPUS@ (BSD-Lizenz), https://opus-codec.org/
+  FFmpeg wird als eigenes Programm aufgerufen und darf durch eine andere
+  Fassung ersetzt werden (danach das App-Paket neu signieren).
+
+Qt und PySide6 (Programmfenster), darin Qt WebEngine mit Chromium
+  Lizenz:     GNU Lesser General Public License Version 3 (LGPL-3.0);
+              Chromium-Bestandteile unter BSD- und weiteren Lizenzen
+  Quelltext:  https://code.qt.io/  und  https://download.qt.io/
+  Lizenzen:   https://doc.qt.io/qt-6/licensing.html
+              https://doc.qt.io/qt-6/qtwebengine-licensing.html
+              https://www.gnu.org/licenses/lgpl-3.0.html
+  Die Qt-Bibliotheken liegen einzeln in Contents/Frameworks/PySide6.
+
+Python
+  Lizenz:     Python Software Foundation License, https://docs.python.org/3/license.html
+
+certifi (Wurzelzertifikate für sichere Verbindungen)
+  Lizenz:     Mozilla Public License 2.0, https://www.mozilla.org/MPL/2.0/
+  Quelltext:  https://github.com/certifi/python-certifi
+
+PyInstaller (Startprogramm)
+  Lizenz:     GPL-2.0 mit Ausnahme für ausgelieferte Programme,
+              https://pyinstaller.org/en/stable/license.html

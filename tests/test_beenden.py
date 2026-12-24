@@ -23,15 +23,19 @@ class Beenden(unittest.TestCase):
     def fahren(self, fall, live=True, frist=60):
         t = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(t.cleanup)
-        self.h = Path(t.name)
+        self.h = Path(t.name).resolve()  # macOS: /var ist ein Verweis auf /private/var
         self.projekt, self.zweites = self.h / "Eins", self.h / "Zwei"
         for p in (self.projekt, self.zweites):
             shutil.copytree(BASIS / "beispielprojekt", p, ignore=shutil.ignore_patterns(".cache"))
-        konfig = self.h / "konfig" / "schnittpult"
+        if sys.platform == "darwin":  # Einstellungen und Daten liegen dort zusammen in ~/Library/Application Support
+            konfig = self.daten = self.h / "Library" / "Application Support" / "Schnittpult"
+        else:
+            konfig, self.daten = self.h / "konfig" / "schnittpult", self.h / "daten" / "schnittpult"
         konfig.mkdir(parents=True)
         (konfig / "live.json").write_text(json.dumps({"an": live, "name": "", "geraet": "ab" * 8}), "utf-8")
-        umgebung = {**os.environ, "HOME": str(self.h), "XDG_DATA_HOME": str(self.h / "daten"), "XDG_CONFIG_HOME": str(self.h / "konfig"),
-                    "QT_QPA_PLATFORM": "offscreen"}
+        umgebung = {**os.environ, "HOME": str(self.h), "XDG_DATA_HOME": str(self.h / "daten"), "XDG_CONFIG_HOME": str(self.h / "konfig")}
+        if sys.platform != "darwin":  # macOS: mit offscreen auf GitHub durchweg rot; dort gibt es eine echte Bildschirmsitzung
+            umgebung["QT_QPA_PLATFORM"] = "offscreen"
         umgebung.pop("SCHNITTPULT_SELBSTTEST", None)
         with open(self.h / "log.txt", "w+", encoding="utf-8") as log:
             p = subprocess.Popen([sys.executable, str(BASIS / "tests/beenden_fahrer.py"), PROGRAMM, fall, str(self.projekt),
@@ -48,14 +52,20 @@ class Beenden(unittest.TestCase):
         self.assertEqual(code, 0, self.log)
         # Beim Beenden trennt der Browserteil auch leere Verbindungen, das meldet socketserver und ist in Ordnung
         rest = [b for b in re.split(r"^-{40}$", self.log, flags=re.M) if "\nConnectionResetError" not in b]
-        self.assertNotIn("Traceback", "".join(rest))
+        # Endet das Programm, während socketserver gerade so eine Meldung schreibt, bricht sie nach der ersten Zeile ab
+        # (auf GitHub unter macOS gesehen). Nur dieser abgeschnittene letzte Block zählt nicht; jeder andere schon.
+        if rest and re.search(r"Exception occurred during processing of request from .*\nTraceback \(most recent call last\):\n?\Z",
+                              rest[-1]):
+            rest[-1] = rest[-1][:rest[-1].rindex("Exception occurred")]
+        fehler = [b for b in rest if "Traceback" in b]
+        self.assertEqual(fehler, [], "\n".join(b[-3000:] for b in fehler))
         return dict(self.gesehen)
 
     def text(self, projekt=None, art="skript/*.md"):
         return "".join(p.read_text("utf-8") for p in (projekt or self.projekt).glob(art))
 
     def sicherungen(self):
-        return "".join(p.read_text("utf-8") for p in (self.h / "daten/schnittpult/sicherungen").rglob("*") if p.is_file())
+        return "".join(p.read_text("utf-8") for p in (self.daten / "sicherungen").rglob("*") if p.is_file())
 
     # ---- Laden
     def test_tippen_waehrend_des_ladens(self):
@@ -149,8 +159,16 @@ class Beenden(unittest.TestCase):
 
     def test_sofort_nach_dem_einfuegen_schliessen(self):
         e = self.fahren("sofort_schliessen")
-        self.assertTrue(e["frage"])
-        self.assertIn("material/roh/sofort.mp4", self.clips())
+        hinweis = f"Clips: {self.clips()}\n{self.log[-4000:]}"
+        self.assertIn("material/roh/sofort.mp4", self.clips(), hinweis)  # zuerst: ging der Auftrag verloren?
+        self.assertTrue(e.get("frage"), hinweis)
+
+    def test_schliessen_vor_dem_dialogende(self):
+        """Der Klick auf „Einfügen“ zählt sofort, nicht erst mit dem späteren close-Ereignis des Dialogs."""
+        e = self.fahren("klick_vor_dialogende")
+        self.assertTrue(e["sofort unterwegs"], "Der Auftrag wartet auf das close-Ereignis des Dialogs")
+        self.assertTrue(e["auftrag bekannt"], self.log[-3000:])
+        self.assertIn("material/roh/knapp.mp4", self.clips())
 
     def test_kopieren_waehrend_wechsel_und_neuladen(self):
         e = self.fahren("kopieren_unterwegs_wechseln", live=False)

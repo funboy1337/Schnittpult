@@ -48,7 +48,7 @@ jobs:
           if [ -n "$lauf" ]; then
             n=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$lauf/artifacts" \
                 --jq '[.artifacts[] | select((.expired | not) and (.name | startswith("Schnittpult-")))] | length')
-            [ "$n" = 2 ] || lauf=""
+            [ "$n" = 4 ] || lauf=""  # Linux, Windows, Mac arm64, Mac Intel
           fi
           echo "lauf=$lauf" >> "$GITHUB_OUTPUT"
 
@@ -151,12 +151,89 @@ jobs:
           retention-days: 7
           compression-level: 0
 
+  mac:
+    needs: vorab
+    if: ${{ !cancelled() && needs.vorab.result != 'failure' && needs.vorab.outputs.lauf == '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15        # Apple Silicon
+            paket: arm64
+          - runner: macos-15-intel  # Intel
+            paket: intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Werkzeuge zum Bauen von ffmpeg (werden nicht eingebunden)
+        run: brew install nasm pkgconf
+      - uses: actions/cache/restore@v6
+        id: ffmpeg
+        with:
+          path: schnittpult/ffmpeg
+          key: ffmpeg-mac-${{ matrix.paket }}-${{ hashFiles('werkzeuge/mac/ffmpeg.sh') }}
+      - name: ffmpeg aus den Quellen bauen
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        run: python werkzeuge/mac/build.py ffmpeg
+      - uses: actions/cache/save@v6  # gleich speichern, auch wenn später ein Test scheitert
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        with:
+          path: schnittpult/ffmpeg
+          key: ffmpeg-mac-${{ matrix.paket }}-${{ hashFiles('werkzeuge/mac/ffmpeg.sh') }}
+      - run: python -m pip install -r requirements.txt
+      - name: Tests
+        timeout-minutes: 50  # echte Fenster: auf GitHub-Macs rund 30 Minuten
+        run: python -m unittest discover -s tests -v
+      - name: App-Paket und Disk-Image bauen
+        run: python werkzeuge/mac/build.py programm dmg
+      - name: Installieren wie ein Nutzer (Disk-Image öffnen, in Programme kopieren)
+        run: |
+          dmg=$(ls dist/*-mac-${{ matrix.paket }}.dmg)
+          mnt=$(mktemp -d)
+          hdiutil attach -nobrowse -readonly -mountpoint "$mnt" "$dmg"
+          [ "$(readlink "$mnt/Programme")" = /Applications ]
+          ditto "$mnt/Schnittpult.app" /Applications/Schnittpult.app
+          hdiutil detach "$mnt"
+          codesign --verify --deep --strict --verbose=2 /Applications/Schnittpult.app
+          codesign -dv /Applications/Schnittpult.app 2>&1 | grep -E "Signature=adhoc|Identifier"
+          plutil -p /Applications/Schnittpult.app/Contents/Info.plist | grep -E "LSMinimumSystemVersion|UsageDescription"
+      - name: Selbsttest im echten Fenster, Beenden mit Cmd+Q
+        run: python werkzeuge/selbsttest.py selbsttest /Applications/Schnittpult.app/Contents/MacOS/Schnittpult
+      - name: Selbsttest, Beenden über das Schließen des Fensters
+        env:
+          SCHNITTPULT_SELBSTTEST_ENDE: fenster
+        run: python werkzeuge/selbsttest.py selbsttest-fenster /Applications/Schnittpult.app/Contents/MacOS/Schnittpult
+      - name: Update über die Installation (Erfolg, kaputtes Paket, ohne Schreibrechte)
+        run: python werkzeuge/mac/updatetest.py
+      - name: Die ausgetauschte App startet
+        run: python werkzeuge/selbsttest.py selbsttest-nach-update /Applications/Schnittpult.app/Contents/MacOS/Schnittpult
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: selbsttest-mac-${{ matrix.paket }}
+          path: selbsttest*
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Schnittpult-mac-${{ matrix.paket }}
+          path: dist/*-mac-${{ matrix.paket }}.dmg
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
   release:
-    needs: [vorab, linux, windows]
-    # Entweder beide Systeme eben grün, oder vorab hat einen grünen Lauf desselben Stands gefunden
+    needs: [vorab, linux, windows, mac]
+    # Entweder alle drei Systeme (Mac in zwei Fassungen) eben grün, oder vorab hat einen grünen Lauf desselben Stands gefunden
     if: >-
       ${{ !cancelled() && needs.vorab.result == 'success' &&
-      (needs.vorab.outputs.lauf != '' || (needs.linux.result == 'success' && needs.windows.result == 'success')) }}
+      (needs.vorab.outputs.lauf != '' || (needs.linux.result == 'success' && needs.windows.result == 'success' && needs.mac.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -177,7 +254,8 @@ jobs:
         run: |
           cd pakete
           v="${GITHUB_REF_NAME#v}"
-          sha256sum "Schnittpult-$v-linux.tar.gz" "Schnittpult-$v-windows-setup.exe" > SHA256SUMS
+          sha256sum "Schnittpult-$v-linux.tar.gz" "Schnittpult-$v-windows-setup.exe" \
+            "Schnittpult-$v-mac-arm64.dmg" "Schnittpult-$v-mac-intel.dmg" > SHA256SUMS
           cat SHA256SUMS
       - name: Als Entwurf hochladen, erst vollständig sichtbar machen
         run: |
@@ -187,6 +265,7 @@ jobs:
           fi
           v="${GITHUB_REF_NAME#v}"
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --generate-notes --title "Schnittpult $v" \
-            "pakete/Schnittpult-$v-linux.tar.gz" "pakete/Schnittpult-$v-windows-setup.exe" pakete/SHA256SUMS
-          [ "$(gh release view "$GITHUB_REF_NAME" --json assets --jq '[.assets[] | select(.state == "uploaded")] | length')" = 3 ]
+            "pakete/Schnittpult-$v-linux.tar.gz" "pakete/Schnittpult-$v-windows-setup.exe" \
+            "pakete/Schnittpult-$v-mac-arm64.dmg" "pakete/Schnittpult-$v-mac-intel.dmg" pakete/SHA256SUMS
+          [ "$(gh release view "$GITHUB_REF_NAME" --json assets --jq '[.assets[] | select(.state == "uploaded")] | length')" = 5 ]
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest

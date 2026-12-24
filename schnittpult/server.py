@@ -30,7 +30,7 @@ import plattform
 from plattform import sicher_schreiben, text_lesen
 
 HIER = Path(__file__).resolve().parent
-STATIC = HIER / "static"
+STATIC = (HIER / "static").resolve()  # im Mac-App-Paket ein Verweis von Contents/Frameworks nach Contents/Resources
 
 MEDIEN_ENDUNGEN = {
     ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi", ".mts", ".m2ts", ".mxf", ".ogv",
@@ -211,8 +211,16 @@ class Projekt:
         return aus
 
     def kapitel_pfad(self, name: str) -> Path:
-        if not re.fullmatch(r"[A-Za-z0-9äöüÄÖÜß_\-.]+\.md", name) or name.startswith("."):
+        """Umlaute dürfen zerlegt (NFD, vom Mac) oder zusammengesetzt ankommen; gemeint ist die Datei auf der Platte."""
+        if not re.fullmatch(r"[A-Za-z0-9äöüÄÖÜß_\-.]+\.md", plattform.nfc(name)) or name.startswith("."):
             raise ValueError("Ungültiger Dateiname")
+        if not name.isascii():  # nicht exists(): macOS findet die Datei unter beiden Formen, zählen muss der echte Name
+            try:
+                namen = os.listdir(self.skript)
+            except OSError:
+                namen = []
+            if name not in namen:
+                name = next((n for n in namen if plattform.nfc(n) == plattform.nfc(name)), name)
         return self.skript / name
 
     def szenen_parsen(self, text: str) -> list[dict]:
@@ -330,6 +338,8 @@ class Projekt:
         if schluessel in self._probe_cache:
             return self._probe_cache[schluessel]
         info = {}
+        if plattform.nur_online(p):  # nicht herunterladen, nur um die Länge anzuzeigen
+            return {"nur_online": True}
         if self.ffprobe and p.suffix.lower() not in BILD_ENDUNGEN:
             try:
                 r = subprocess.run(
@@ -361,6 +371,8 @@ class Projekt:
         return info
 
     def vorschaubild(self, p: Path) -> Path | None:
+        if plattform.nur_online(p):  # auch Fotos nicht herunterladen, nur um ein Vorschaubild zu zeigen
+            return None
         if p.suffix.lower() in BILD_ENDUNGEN:
             return p
         if not self.ffmpeg or p.suffix.lower() in AUDIO_ENDUNGEN:

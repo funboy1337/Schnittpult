@@ -263,8 +263,9 @@ class Kopierer:
                     continue
                 p = Path(wurzel) / f
                 try:
-                    if p.stat().st_size != groesse or p.resolve() == quelle:
-                        continue
+                    st = p.stat()
+                    if st.st_size != groesse or plattform.nur_online(p, st) or p.resolve() == quelle:
+                        continue  # nur online: Vergleichen hieße herunterladen
                 except OSError:
                     continue
                 self._abbrechen_pruefen(a)

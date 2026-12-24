@@ -1,7 +1,7 @@
-"""Alle Unterschiede zwischen Linux und Windows an einer Stelle.
+"""Alle Unterschiede zwischen Linux, Windows und macOS an einer Stelle.
 
 Die Pfad-Funktionen arbeiten auch mit PureWindowsPath bzw. Windows-Pfaden als Text, damit sie sich
-unter Linux testen lassen (siehe tests/test_windows.py).
+unter Linux testen lassen (siehe tests/test_windows.py). Für macOS gibt es dafür den Schalter mac=.
 """
 import mimetypes
 import ntpath
@@ -13,27 +13,34 @@ import socket
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.parse
 from http.server import ThreadingHTTPServer
 from pathlib import Path, PureWindowsPath
 
 WINDOWS = sys.platform == "win32"
+MAC = sys.platform == "darwin"
 HIER = Path(__file__).resolve().parent
 
 
 # ------------------------------------------------------------ Ordner des Programms
 
-def konfig_ordner(umgebung=os.environ, heim=None, windows=WINDOWS):
-    """Einstellungen: ~/.config/schnittpult bzw. %APPDATA%\\Schnittpult"""
+def konfig_ordner(umgebung=os.environ, heim=None, windows=WINDOWS, mac=MAC):
+    """Einstellungen: ~/.config/schnittpult, %APPDATA%\\Schnittpult bzw. ~/Library/Application Support/Schnittpult"""
     heim = heim or Path.home()
+    if mac:
+        return heim / "Library" / "Application Support" / "Schnittpult"
     if windows:
         return type(heim)(umgebung.get("APPDATA") or heim / "AppData" / "Roaming") / "Schnittpult"
     return type(heim)(umgebung.get("XDG_CONFIG_HOME") or heim / ".config") / "schnittpult"
 
 
-def daten_ordner(umgebung=os.environ, heim=None, windows=WINDOWS):
-    """Webprofil: ~/.local/share/schnittpult bzw. %LOCALAPPDATA%\\Schnittpult"""
+def daten_ordner(umgebung=os.environ, heim=None, windows=WINDOWS, mac=MAC):
+    """Webprofil, Updates, Sicherungen: ~/.local/share/schnittpult, %LOCALAPPDATA%\\Schnittpult
+    bzw. ~/Library/Application Support/Schnittpult (dort zusammen mit den Einstellungen)"""
     heim = heim or Path.home()
+    if mac:
+        return heim / "Library" / "Application Support" / "Schnittpult"
     if windows:
         return type(heim)(umgebung.get("LOCALAPPDATA") or heim / "AppData" / "Local") / "Schnittpult"
     return type(heim)(umgebung.get("XDG_DATA_HOME") or heim / ".local" / "share") / "schnittpult"
@@ -41,18 +48,24 @@ def daten_ordner(umgebung=os.environ, heim=None, windows=WINDOWS):
 
 # ------------------------------------------------------------ Pfade in Projektdateien
 
+def nfc(text: str) -> str:
+    """macOS liefert Umlaute oft zerlegt (NFD: a + ¨), Windows und Linux zusammengesetzt (NFC).
+    Gespeichert und verglichen wird immer NFC; Dateien auf der Platte werden nie umbenannt."""
+    return unicodedata.normalize("NFC", text)
+
+
 def projekt_pfad(p, wurzel) -> str:
-    """Pfad, wie er in Projektdateien steht: relativ zum Projektordner, immer mit „/“.
+    """Pfad, wie er in Projektdateien steht: relativ zum Projektordner, immer mit „/“, Umlaute als NFC.
 
     Ausnahme unter Windows: Liegt die Datei auf einem anderen Laufwerk, gibt es keinen relativen Pfad.
     Dann wird der volle Pfad gespeichert (D:/Material/…).
     """
     if not isinstance(p, PureWindowsPath):
-        return posixpath.relpath(str(p), str(wurzel))
+        return nfc(posixpath.relpath(str(p), str(wurzel)))
     try:
-        return ntpath.relpath(str(p), str(wurzel)).replace("\\", "/")
+        return nfc(ntpath.relpath(str(p), str(wurzel)).replace("\\", "/"))
     except ValueError:
-        return p.as_posix()
+        return nfc(p.as_posix())
 
 
 def schraegstriche(pfad: str, windows=WINDOWS) -> str:
@@ -61,16 +74,44 @@ def schraegstriche(pfad: str, windows=WINDOWS) -> str:
 
 
 def im_projekt(wurzel: Path, eintrag: str, windows=WINDOWS) -> Path:
-    """Gespeicherten Pfad auflösen; unter Linux auch, wenn er noch mit „\\“ gespeichert wurde."""
+    """Gespeicherten Pfad auflösen; unter Linux auch, wenn er noch mit „\\“ gespeichert wurde,
+    und wenn der Name auf der Platte anders normalisiert ist (NFD vom Mac, NFC von Windows)."""
     p = wurzel / eintrag
     if not windows and "\\" in eintrag and not p.exists():
         p = wurzel / eintrag.replace("\\", "/")
+    if not p.exists():
+        p = auf_platte(p)
     return p.resolve()
 
 
-def vergleichspfad(pfad: str, windows=WINDOWS) -> str:
-    """Zum Vergleichen zweier gespeicherter Pfade (Windows unterscheidet Groß/klein nicht)."""
-    return posixpath.normpath(pfad.replace("\\", "/")).lower() if windows else os.path.normpath(pfad)
+def auf_platte(p: Path) -> Path:
+    """Sucht jeden Teil des Pfads so, wie er wirklich auf der Platte heißt (gleiches NFC). Sonst p unverändert."""
+    teile = p.parts
+    if not teile:
+        return p
+    jetzt = Path(teile[0])
+    for teil in teile[1:]:
+        kandidat = jetzt / teil
+        if teil in (".", "..") or kandidat.exists():
+            jetzt = kandidat
+            continue
+        try:
+            treffer = next((n for n in os.listdir(jetzt) if nfc(n) == nfc(teil)), None)
+        except OSError:
+            treffer = None
+        if treffer is None:
+            return p
+        jetzt = jetzt / treffer
+    return jetzt
+
+
+def vergleichspfad(pfad: str, windows=WINDOWS, mac=MAC) -> str:
+    """Zum Vergleichen zweier gespeicherter Pfade. Windows und macOS unterscheiden Groß/klein normalerweise nicht;
+    „\\“ ist nur unter Windows ein Trennzeichen."""
+    pfad = nfc(pfad)
+    if windows:
+        return posixpath.normpath(pfad.replace("\\", "/")).lower()
+    return posixpath.normpath(pfad).lower() if mac else os.path.normpath(pfad)
 
 
 # ------------------------------------------------------------ Pfade in Exportdateien
@@ -102,6 +143,19 @@ def datei_uri(pfad: str) -> str:
 
 
 # ------------------------------------------------------------ Dateien
+
+# Nur online vorhandene Dateien (iCloud, Dropbox, OneDrive …): Lesen würde sie herunterladen
+SF_DATALESS = 0x40000000  # macOS, st_flags
+WIN_NUR_ONLINE = 0x00400000 | 0x00040000  # RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN, st_file_attributes
+
+
+def nur_online(p, st=None) -> bool:
+    try:
+        st = st or os.stat(p)
+    except OSError:
+        return False
+    return bool(getattr(st, "st_flags", 0) & SF_DATALESS or getattr(st, "st_file_attributes", 0) & WIN_NUR_ONLINE)
+
 
 def text_lesen(p: Path) -> str:
     """UTF-8 mit oder ohne BOM (Windows-Editor), CRLF wird zu LF."""

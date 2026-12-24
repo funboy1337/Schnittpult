@@ -31,10 +31,22 @@ def main():
         for name in (("APPDATA", "LOCALAPPDATA") if os.name == "nt" else ("XDG_CONFIG_HOME", "XDG_DATA_HOME")):
             (t / name).mkdir()
             umgebung[name] = str(t / name)
+        if sys.platform == "darwin":  # Einstellungen liegen dort unter ~/Library/Application Support
+            umgebung["HOME"] = str(t)
         try:
             code = subprocess.run([*befehl, str(projekt)], env=umgebung, timeout=300).returncode
         except subprocess.TimeoutExpired:
             code = "Zeitüberschreitung"
+        try:
+            e = json.loads((aus / "ergebnis.json").read_text("utf-8"))
+            if e.get("ende_text"):  # wurde der zuletzt getippte Text vor dem Beenden noch gespeichert?
+                da = e["ende_text"] in (projekt / e["ende_datei"]).read_text("utf-8")
+                e["schritte"].append({"schritt": f"Beenden ({e['ende_wie']}) speichert ungespeicherten Text",
+                                      "ok": da and not e.get("ende_offen"), "info": "Fenster blieb offen" if e.get("ende_offen") else ""})
+                e["alle_ok"] = e.get("alle_ok") and e["schritte"][-1]["ok"]
+                (aus / "ergebnis.json").write_text(json.dumps(e, ensure_ascii=False, indent=2), "utf-8")
+        except (OSError, ValueError, KeyError):
+            pass
     try:
         e = json.loads((aus / "ergebnis.json").read_text("utf-8"))
     except (OSError, ValueError):
