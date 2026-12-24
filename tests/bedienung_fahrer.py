@@ -327,6 +327,7 @@ class Ablauf:
                              "return [x + 3, y + editor.getBoundingClientRect().top + 8]")
         else:
             p = yield "js", f"const e = {wo}; e.scrollIntoView({{block: 'nearest'}}); const r = e.getBoundingClientRect(); return [r.left + Math.min(r.width / 2, 40), r.top + Math.min(r.height / 2, 12)]"
+        p = [x * self.f.seite.zoomFactor() for x in p]
         QTest.mouseClick(self.ziel(), Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, QPoint(int(p[0]), int(p[1])))
         yield from self.erwarte(f"Rechtsklick-Menü: {str(wo)[:50]}", "MENUE.offen.length === 1")
 
@@ -402,7 +403,7 @@ class Ablauf:
         yield from self.erwarte("Meldung", "!PK.arbeitet && PK.letzte && /Kapitel 2/.test($('#toast').textContent)")
         yield "js", "$('#toast button').click()"
         yield from self.platte("Rückgängig bringt sie zurück", lambda: bild_der_platte() == alt)
-        yield from self.erwarte("bereit", "!PK.arbeitet && !kapitelOffen()")
+        yield from self.erwarte("bereit", "!PK.arbeitet && !kapitelOffen() && /ist wieder in/.test($('#toast').textContent) && S.daten?.id === 'S02'")
         # Clip
         yield "js", "springeZuSzene('S01')"
         yield from self.erwarte("S01 offen", "S.daten?.id === 'S01'")

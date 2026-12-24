@@ -363,6 +363,60 @@ def main():
         if zeiten:
             print(f"       Ankunft bis Anzeige: {len(zeiten)} Messungen, Median {zeiten[len(zeiten) // 2]:.0f} ms, höchstens {zeiten[-1]:.0f} ms")
         pruefe("Anzeige etwa innerhalb einer Sekunde", zeiten and zeiten[int(len(zeiten) * .9)] < 1200)
+
+        # 9) Papierkorb, Notizen, Formatierung und Kapitelreihenfolge über die Cloud
+        def stand(i):  # Szenendaten nach Inhalt, ohne die Reihenfolge der Felder
+            return {p.name: json.loads(p.read_bytes()) if p.suffix == ".json" else p.read_bytes() for o in ("skript", "szenen") for p in (ordner[i] / o).glob("*.*")
+                    if not p.name.startswith(".")}
+
+        def gleich(frist=60):
+            ende = time.time() + frist
+            while time.time() < ende:
+                try:
+                    if stand(0) == stand(1):
+                        return True
+                except (OSError, ValueError):
+                    pass
+                time.sleep(0.2)
+            return False
+        wolke.pause = False
+        pruefe("Cloud läuft wieder, beide Ordner gleich", gleich())
+        for f in (A, B):
+            f.js("await zeigeAnsicht('skript'); modusSetzen('edit'); await kapitelOeffnen('03-backen.md'); springeZuSzene('S06')")
+        pruefe("Beide in S06", A.bis("S.daten?.id === 'S06'") and B.bis("S.daten?.id === 'S06'"))
+        B.js("const p = editor.value.indexOf('BILD: ') + 6; editor.setSelectionRange(p, p + 12); await notizZurAuswahl();"
+             "document.activeElement.value = 'Stimmt das?'; document.activeElement.dispatchEvent(new Event('input', {bubbles: true})); await szeneSpeichern()")
+        A.js("$('[data-aktion=notiz-neu]').click(); document.activeElement.value = 'Von A'; document.activeElement.dispatchEvent(new Event('input', {bubbles: true})); await szeneSpeichern()")
+        beide = "notizenVon(S.daten).map((n) => n.text).sort().join() === 'Stimmt das?,Von A'"
+        pruefe("Gleichzeitig angelegte Notizen: beide bei beiden", A.bis(beide, 60) and B.bis(beide, 60))
+        pruefe("Textstelle auch beim anderen unterstrichen", A.bis("!!$('#hintergrund .n-st')"))
+        A.js("editor.focus(); const p = editor.value.indexOf('OFF: ') + 5; editor.setSelectionRange(p, p + 8); formatieren('h'); await kapitelSpeichern()")
+        pruefe("Markierung kommt an", B.bis("!!$('#hintergrund .f-h')", 60))
+        A(bild=str(aus / "6-notizen.png"))
+        pruefe("Beide Ordner gleich", gleich())
+        vorher = stand(0)
+
+        A.js("szeneLoeschen('S06')")
+        if A.bis("$('#dialog').open", 3):  # B hat die Szene offen
+            pruefe("Warnung, dass der andere sie offen hat", "Person A hat das gerade offen" in A.js("return $('#dialog').textContent"))
+            A.js("$('#dialog button[value=ok]').click()")
+        pruefe("Gelöscht: verschwindet beim anderen", A.bis("!S.szenen.some((s) => s.id === 'S06')", 20) and B.bis("!S.szenen.some((s) => s.id === 'S06') && S.daten?.id !== 'S06'", 60))
+        pruefe("Papierkorb zeigt sie dort, mit Namen", B.bis("PK.liste.eintraege.some((e) => e.art === 'szene' && e.szene !== '' && e.titel.length)", 60))
+        pruefe("Beide Ordner gleich", gleich() and "S06.json" not in stand(1))
+        B.js("await zeigeAnsicht('papierkorb')")
+        pruefe("Papierkorb-Ansicht", B.bis("$('#ansicht-papierkorb').textContent.includes('Im Ofen')"))
+        B(bild=str(aus / "7-papierkorb.png"))
+        time.sleep(4)  # so lange gilt eine eben verschwundene Datei noch als „kommt gerade an“
+        ok = B.js("window.__r = zurueckholen(PK.liste.eintraege.find((e) => e.art === 'szene').id); return !!(await Promise.race([__r, warte(8000)]))")
+        pruefe("Zweites Gerät stellt wieder her", ok, B.js("return JSON.stringify([$('#toast').textContent, $('#dialog').open && $('#dialog').textContent, S.akt, editor.readOnly, kapitelOffen(), szeneOffen, $('#leisten').textContent])"))
+        pruefe("Wiederhergestellt: auch beim Löschenden wieder da", A.bis("S.szenen.some((s) => s.id === 'S06')", 60))
+        time.sleep(25)  # Der Löschende darf sein eigenes Löschen nicht noch einmal durchsetzen
+        pruefe("Bleibt da, mit Notizen und Text", gleich() and stand(0) == vorher and stand(1) == vorher, [k for k in vorher if stand(1).get(k) != vorher[k]])
+
+        A.js("await kapitelVerschieben('03-backen.md', -1)")
+        r = "$$('#kapitelliste li').map((l) => l.dataset.datei).join()"
+        soll = A.js("return " + r)
+        pruefe("Kapitelreihenfolge gilt bei beiden", soll.index("03-backen.md") < soll.index("02-teig.md") and B.bis(f"{r} === {json.dumps(soll)}", 60), soll)
     finally:
         wolke.halt = True
         for f in (A, B):

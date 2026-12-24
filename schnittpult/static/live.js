@@ -311,6 +311,8 @@ async function szeneAbgleichen(wahl) {
     L.szeneKonflikt = null;
     szeneOffen = !r.wie_fremd;
     S.status[d.id] = szeneKurz(neu);
+    szenenListeZeichnen();
+    if (S.modus === "edit") hintergrundZeichnen();  // Linien an Textstellen mit einer Notiz
     leistenZeichnen();
     await api("POST", "/api/uebernommen", { art: "szene", name: d.id, version: r.version, unveraendert: r.wie_fremd });
     if (szeneOffen) szenePlanen(); else if (!kapitelOffen()) speicherAnzeige("gespeichert");
