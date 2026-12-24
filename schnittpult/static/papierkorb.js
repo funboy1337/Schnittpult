@@ -231,6 +231,7 @@ async function zurueckholen(id, { rest = null, kapitel = null, szeneDarfOffenSei
       if (e.text !== undefined && e.kapitel === S.akt) kapitelUebernehmen(e.text, e.version);
       // noch in der Sperre: Danach darf der Cursor nicht mehr springen, vielleicht wird schon wieder getippt
       if (e.szene && e.kapitel === S.akt && !szeneDarfOffenSein) ansichtZuSzene(e.szene);
+      if (S.daten && !szeneOffen) await szeneNeuLaden(S.daten.id);  // sonst gälte der nächste Klick einem alten Stand
       return e;
     }, szeneDarfOffenSein);
   } catch (e) {
@@ -240,7 +241,6 @@ async function zurueckholen(id, { rest = null, kapitel = null, szeneDarfOffenSei
   if (!r) return null;
   PK.letzte = null;
   await allesAuffrischen();
-  if (S.daten && !szeneOffen) await szeneNeuLaden(S.daten.id);
   if (r.szene && r.kapitel === S.akt && !szeneDarfOffenSein) {
     const s = szeneBeiZeile(zeileAmCursor());
     if (S.modus !== "edit" || (s && s.id === r.szene)) await szeneWaehlen(r.szene);

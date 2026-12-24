@@ -1006,6 +1006,20 @@ class Schnittstelle(Mit):
         self.assertEqual(self.rufen("POST", "/api/papierkorb/endgueltig", origin="http://boese.example")[0], 403)
         self.assertEqual(self.rufen("POST", "/api/szenen-id", {"ids": ["S40"]})[1], {"id": "S41"})
 
+    def test_eben_erst_vom_anderen_geloescht(self):
+        """Der Live-Abgleich kennt die Datei bis zum nächsten Nachsehen noch. Speichern darf sie trotzdem nicht neu anlegen."""
+        v = self.rufen("GET", "/api/szene/S02")[1]["version"]
+        B = self.oeffnen(self.w)
+        B.live.e = {**B.live.e, "name": "Robin", "geraet": "b" * 16}
+        B.papierkorb.szene_loeschen("01-teig.md", "S02")
+        self.runde(self.P, sek=0.5)
+        speichern = lambda: self.rufen("PUT", "/api/szene/S02", {**daten("S02", status="fertig"), "version": v})
+        self.assertTrue(speichern()[1].get("warten"))
+        self.uhr.t += 4
+        code, r = speichern()
+        self.assertEqual((code, r.get("weg"), (r.get("papierkorb") or {}).get("von")), (409, True, "Robin"), r)
+        self.assertFalse((self.w / "szenen/S02.json").exists())
+
     def test_kapitel_fehlt_wird_gemeldet(self):
         a = self.rufen("POST", "/api/papierkorb/loeschen", {"art": "szene", "kapitel": "02-ofen.md", "szene": "S04"})[1]["id"]
         self.assertEqual(self.rufen("POST", "/api/papierkorb/loeschen", {"art": "kapitel", "kapitel": "02-ofen.md"})[0], 200)

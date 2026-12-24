@@ -47,8 +47,14 @@ def paket(neue: str, kaputt=False) -> Path:
         with open(ziel, "ab") as f:
             f.write(b"kaputt")
     dmg = T / f"Schnittpult-{neue}{'-kaputt' if kaputt else ''}.dmg"
-    lauf("hdiutil", "create", "-quiet", "-srcfolder", quelle, "-volname", "Schnittpult", "-format", "UDZO", "-ov", dmg)
-    return dmg
+    for versuch in range(5):  # hdiutil meldet auf GitHub gelegentlich „Resource busy“
+        try:
+            lauf("hdiutil", "create", "-srcfolder", quelle, "-volname", "Schnittpult", "-format", "UDZO", "-ov", dmg)
+            return dmg
+        except subprocess.CalledProcessError:
+            if versuch == 4:
+                raise
+            time.sleep(5)
 
 
 def austauschen(dmg: Path, ziel: Path, neue: str, neustart=False) -> str:

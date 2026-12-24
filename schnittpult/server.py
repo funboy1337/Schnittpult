@@ -839,7 +839,7 @@ class Handler(BaseHTTPRequestHandler):
                 if pfad.startswith("/api/szene/"):
                     f = P.szene_pfad(pfad.split("/", 3)[3])
                     nein = self.veraltet(f, body.get("version"), live)
-                    if nein in (None, "weg") and not P.gibt_es(f) and P.papierkorb.szene_unbekannt(f.stem):
+                    if nein in (None, "weg") and not f.exists() and P.papierkorb.szene_unbekannt(f.stem):
                         return self.json({"fehler": f"Die Szene {f.stem} wurde gelöscht.", "weg": True,
                                           "papierkorb": P.papierkorb.geloescht(f.stem)}, 409)
                     if nein and nein != "weg":  # fehlt nur die Datei, legt das Speichern sie wie bisher neu an

@@ -260,6 +260,21 @@ class Ablauf:
             yield from self.taste(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
         yield from self.platte("Strg+Z holt Text und Daten zurück", lambda: f"szene {letzte}" in lies(f"skript/{K3}") and daten(letzte))
 
+    def abgeglichen(self, B, mit):
+        """Bis dieses Gerät weiß, dass das andere seine letzten Stände kennt. Vorher gälte ein neues Löschen als alter Stand."""
+        live, ruhig = server.Handler.projekt.live, 0
+
+        def fertig():
+            nonlocal ruhig
+            B.live.pruefen()  # sieht nur hier nach; ein echtes Gerät tut es laufend
+            ruhig = ruhig + 1 if gleich() else 0
+            return ruhig >= 12
+
+        def gleich():
+            return mit in lies(f"skript/{K1}") and not any(l.eigene for r, l in list(live.linien.items()) if r in live.stand) and \
+                all(live.stand[r]["version"] == s["version"] for r, s in list(B.live.stand.items()) if r in live.stand)
+        self.pruefe("beide Geräte auf demselben Stand", (yield from self.bis(fertig, 60)))
+
     def zweites_geraet(self):
         alt = bild_der_platte()
         B = self.anderer()
@@ -278,9 +293,7 @@ class Ablauf:
         yield from self.platte("wiederhergestellt, mit der eigenen Änderung", lambda: lies(f"skript/{K1}").encode() == alt[f"skript/{K1}"] and (daten("S02") or {}).get("status") == "fertig")
         yield from self.erwarte("Leiste weg", "!PK.arbeitet && !$('#leisten').textContent && S.daten?.id === 'S02' && !szeneOffen")
         # Dasselbe, aber schließen: Die Änderung liegt unter den gesicherten Fassungen
-        for _ in range(6):
-            B.live.pruefen()
-            yield "warte", 0.3
+        yield from self.abgeglichen(B, "szene S02")
         yield "js", "springeZuSzene('S02')"
         yield from self.erwarte("S02 wieder offen", "S.daten?.id === 'S02'")
         yield "js", "S.daten.status = 'geplant'; szeneOffen = true; clearTimeout(szeneSpeicherTimer)"
@@ -292,9 +305,7 @@ class Ablauf:
         yield from self.erwarte("Panel zeigt eine andere Szene", "S.daten && S.daten.id !== 'S02' && !$('#leisten').textContent")
         self.pruefe("bleibt gelöscht", not daten("S02") and "S02" not in lies(f"skript/{K1}"))
         # Das offene Kapitel wird dort gelöscht, hier wurde getippt
-        for _ in range(3):
-            B.live.pruefen()
-            yield "warte", 0.3
+        yield from self.abgeglichen(B, "szene S03")
         yield from self.cursor("Mehr braucht es nicht")
         yield from self.tippen("HIER ")
         yield "js", "clearTimeout(speicherTimer)"
